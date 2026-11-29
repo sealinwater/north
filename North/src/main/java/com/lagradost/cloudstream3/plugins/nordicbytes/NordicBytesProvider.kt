@@ -763,17 +763,44 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             }
         }
 
+        private val PLAYABLE_VIDEO_REGEX =
+            Regex("""(?i)\.(mkv|mp4|avi|ts|m2ts|mts|m4v|mov|webm|vob|mpg|mpeg|flv|wmv|ogv|ogm|3gp|divx)$""")
+        private val ARCHIVE_ONLY_REGEX =
+            Regex("""(?i)\.(rar|r\d{2}|zip|7z|iso|img|001|tar|gz)$""")
+
+        private fun isDvdMenuVob(path: String): Boolean {
+            val base = path.substringAfterLast("/").substringAfterLast("\\").uppercase(Locale.ROOT)
+            return base == "VIDEO_TS.VOB" || Regex("""^VTS_\d{2}_0\.VOB$""").matches(base)
+        }
+
+        private fun sanitizeTorrStreamFileName(rawPath: String): String {
+            val leaf = rawPath.substringAfterLast("/").substringAfterLast("\\").trim()
+            val dotIdx = leaf.lastIndexOf('.')
+            val rawExt = if (dotIdx in 1 until leaf.length - 1) {
+                leaf.substring(dotIdx + 1).replace(Regex("[^A-Za-z0-9]"), "").lowercase(Locale.ROOT).take(8)
+            } else {
+                ""
+            }
+            val safeExt = rawExt.ifBlank { "mkv" }
+            val rawStem = if (dotIdx > 0) leaf.substring(0, dotIdx) else leaf
+            val safeStem = rawStem
+                .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                .replace(Regex("_+"), "_")
+                .trim('_', '.')
+                .take(48)
+                .ifBlank { "video" }
+            return "$safeStem.$safeExt"
+        }
+
         private fun isArchiveOnlyFilePaths(paths: List<String>): Boolean {
             if (paths.isEmpty()) return false
-            val videoRegex = Regex("""(?i)\.(mkv|mp4|avi|ts|m2ts|m4v|mov|webm)$""")
-            val archiveRegex = Regex("""(?i)\.(rar|r\d{2}|zip|7z|iso)$""")
             val hasNonSampleVideo = paths.any { p ->
                 !isPaddingOrNonMediaPath(p) &&
-                    videoRegex.containsMatchIn(p) &&
+                    PLAYABLE_VIDEO_REGEX.containsMatchIn(p) &&
                     !p.contains("sample", ignoreCase = true)
             }
             if (hasNonSampleVideo) return false
-            return paths.any { archiveRegex.containsMatchIn(it) }
+            return paths.any { ARCHIVE_ONLY_REGEX.containsMatchIn(it) }
         }
 
         private fun isKnownDeadHash(hash: String): Boolean {
@@ -1479,22 +1506,32 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
 
         fun resolveMainMovieFileIndexStatic(files: List<Pair<String, Long>>): Int {
             if (files.size <= 1) return 1
-            val videoRegex = Regex("""(?i)\.(mkv|mp4|avi|ts|m2ts|m4v|mov|webm)$""")
-            var bestIdx = 1
+            var bestIdx = -1
             var bestSize = -1L
+            var fallbackVobIdx = -1
+            var fallbackVobSize = -1L
             for ((i, entry) in files.withIndex()) {
                 val (name, size) = entry
                 if (!isPaddingOrNonMediaPath(name) &&
-                    videoRegex.containsMatchIn(name) &&
+                    PLAYABLE_VIDEO_REGEX.containsMatchIn(name) &&
                     !name.contains("sample", ignoreCase = true)
                 ) {
-                    if (size > bestSize) {
+                    if (isDvdMenuVob(name)) {
+                        if (size > fallbackVobSize) {
+                            fallbackVobSize = size
+                            fallbackVobIdx = i + 1
+                        }
+                    } else if (size > bestSize) {
                         bestSize = size
                         bestIdx = i + 1 // 1-based index for TorrServer
                     }
                 }
             }
-            return bestIdx
+            return when {
+                bestIdx > 0 -> bestIdx
+                fallbackVobIdx > 0 -> fallbackVobIdx
+                else -> 1
+            }
         }
 
         fun matchEpisodeFileIndexStatic(
@@ -1503,7 +1540,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             epNum: Int
         ): Int? {
             if (fileNames.isEmpty()) return null
-            val videoRegex = Regex("""(?i)\.(mkv|mp4|avi|ts|m2ts|m4v|mov|webm)$""")
+            val videoRegex = PLAYABLE_VIDEO_REGEX
             val sPad = seasonNum.toString().padStart(2, '0')
             val ePad = epNum.toString().padStart(2, '0')
 
@@ -3483,7 +3520,6 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             epNum: Int
         ): Pair<Int, String>? {
             if (statsArr == null || statsArr.length() == 0) return null
-            val videoRegex = Regex("""(?i)\.(mkv|mp4|avi|ts|m2ts|m4v|mov|webm)$""")
             val items = ArrayList<Triple<Int, String, Long>>(statsArr.length())
             for (i in 0 until statsArr.length()) {
                 val st = statsArr.optJSONObject(i) ?: continue
@@ -3496,7 +3532,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             }
             if (items.isEmpty()) return null
 
-            // Reject unplayable archive-only packs (.rar/.r00/.zip/.iso with 0 non-sample video files) so ExoPlayer never hangs on them
+            // Reject unplayable archive-only packs (.rar/.r00/.zip/.iso/.img with 0 non-sample video files)
             if (isArchiveOnlyFilePaths(items.map { it.second })) {
                 return null
             }
@@ -3515,16 +3551,26 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
 
             // Verify whether requestedIndex already points to a genuine non-sample video file
             val exactEntry = items.firstOrNull { it.first == requestedIndex }
-            if (exactEntry != null && videoRegex.containsMatchIn(exactEntry.second) &&
-                !exactEntry.second.contains("sample", ignoreCase = true)
+            if (exactEntry != null && PLAYABLE_VIDEO_REGEX.containsMatchIn(exactEntry.second) &&
+                !exactEntry.second.contains("sample", ignoreCase = true) &&
+                !isDvdMenuVob(exactEntry.second)
             ) {
                 return Pair(exactEntry.first, exactEntry.second)
             }
 
-            // Otherwise pick largest non-sample video file (movie fallback)
-            val bestMoviePos = resolveMainMovieFileIndexStatic(items.map { it.second to it.third })
-            val fallbackEntry = items.getOrNull(bestMoviePos - 1) ?: items.first()
-            return Pair(fallbackEntry.first, fallbackEntry.second)
+            // Otherwise pick the largest non-sample video file (NEVER fall back to .nfo/.ifo/.bup/.jpg/.srt!)
+            val nonSampleVideos = items.filter {
+                PLAYABLE_VIDEO_REGEX.containsMatchIn(it.second) &&
+                    !it.second.contains("sample", ignoreCase = true)
+            }
+            val preferredVideos = nonSampleVideos.filter { !isDvdMenuVob(it.second) }.ifEmpty { nonSampleVideos }
+            val largestVideo = preferredVideos.maxByOrNull { it.third }
+            if (largestVideo != null) {
+                return Pair(largestVideo.first, largestVideo.second)
+            }
+            // Last resort: allow even a sample video only if it is the sole playable video in the torrent
+            val anyVideo = items.filter { PLAYABLE_VIDEO_REGEX.containsMatchIn(it.second) }.maxByOrNull { it.third }
+            return anyVideo?.let { Pair(it.first, it.second) }
         }
 
         private fun wipeCorruptTorrServerDb(cacheBase: String) {
@@ -3802,15 +3848,33 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                             }
                             val resolvedFile = resolveAuthoritativeTorrFile(statsArr, exactIndex, seasonNum, epNum)
                             if (resolvedFile == null && statsArr != null && statsArr.length() > 0) {
-                                // Torrent contains only unplayable archive files (.rar/.zip/.iso) -> fail fast to next source
+                                // Torrent contains zero playable video files (e.g. .rar/.r00/.zip/.iso archive-only release).
+                                // Remove it from TorrServer immediately so it does not hold open peer connections!
+                                val exts = LinkedHashSet<String>()
+                                for (i in 0 until statsArr.length()) {
+                                    val p = statsArr.optJSONObject(i)?.optString("path", "").orEmpty()
+                                    val ext = p.substringAfterLast(".", "").lowercase(Locale.ROOT).take(10)
+                                    if (ext.isNotBlank()) exts.add(".$ext")
+                                }
+                                NorthDebugLogger.log(
+                                    "WARN",
+                                    "STREAM_UNPLAYABLE",
+                                    "[${hash.take(10)}] Rejected torrent with no playable video (${statsArr.length()} files, exts=${exts.take(6).joinToString(",")})"
+                                )
                                 unplayableArchiveHashes[hash.lowercase(Locale.ROOT)] = System.currentTimeMillis()
+                                removeTorrServerHashSync(baseUrl, hash)
                                 return null
                             }
                             val resolvedId = resolvedFile?.first ?: exactIndex.coerceAtLeast(1)
                             val rawPath = resolvedFile?.second ?: "video.mkv"
-                            val leafName = rawPath.substringAfterLast("/").ifBlank { rawPath }
-                            val encPath = URLEncoder.encode(leafName, "UTF-8").replace("+", "%20")
-                            val builtStreamUrl = "$baseUrl/stream/$encPath?link=$hash&index=$resolvedId&play"
+                            val safeFileName = sanitizeTorrStreamFileName(rawPath)
+                            val builtStreamUrl = "$baseUrl/stream/$safeFileName?link=$hash&index=$resolvedId&play"
+                            val extLabel = safeFileName.substringAfterLast(".", "mkv")
+                            NorthDebugLogger.log(
+                                "INFO",
+                                "STREAM_RESOLVE",
+                                "[${hash.take(10)}] Stream target index=$resolvedId, ext=.$extLabel, files=${statsArr?.length() ?: 0}"
+                            )
                             castStreamUrlCache[cacheKey] = builtStreamUrl
                             return builtStreamUrl
                         }
@@ -8138,20 +8202,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
      * always resolve to the main movie file's 1-based index and NEVER `0`.
      */
     private fun resolveMainMovieFileIndex(files: List<Pair<String, Long>>): Int {
-        if (files.size <= 1) return 1
-        val videoRegex = Regex("""(?i)\.(mkv|mp4|avi|ts|m2ts|m4v|mov|webm)$""")
-        var bestIdx = 1
-        var bestSize = -1L
-        for ((i, entry) in files.withIndex()) {
-            val (name, size) = entry
-            if (videoRegex.containsMatchIn(name) && !name.contains("sample", ignoreCase = true)) {
-                if (size > bestSize) {
-                    bestSize = size
-                    bestIdx = i + 1 // 1-based index for TorrServer
-                }
-            }
-        }
-        return bestIdx
+        return resolveMainMovieFileIndexStatic(files)
     }
 
     /**
@@ -9837,14 +9888,25 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                         ?: stream.infoHash.takeIf { it.isNotBlank() }
                     ).orEmpty()
 
-                if (parsedMeta != null && parsedMeta.files.isNotEmpty() &&
-                    isArchiveOnlyFilePaths(parsedMeta.files.map { it.first }) &&
-                    sortedPayloads.size > 1
-                ) {
+                val isParsedArchiveOnly = parsedMeta != null && parsedMeta.files.isNotEmpty() &&
+                    isArchiveOnlyFilePaths(parsedMeta.files.map { it.first })
+                if (isParsedArchiveOnly) {
+                    val exts = parsedMeta?.files.orEmpty()
+                        .mapNotNull { it.first.substringAfterLast(".", "").lowercase(Locale.ROOT).take(10).takeIf { e -> e.isNotBlank() } }
+                        .distinct()
+                        .take(6)
+                        .joinToString(",") { ".$it" }
+                    NorthDebugLogger.log(
+                        "WARN",
+                        "STREAM_ARCHIVE",
+                        "[${resolvedHash.take(10)}] Archive-only torrent (${parsedMeta?.files?.size ?: 0} files, exts=$exts)"
+                    )
                     if (resolvedHash.isNotBlank()) {
                         unplayableArchiveHashes[resolvedHash.lowercase(Locale.ROOT)] = System.currentTimeMillis()
                     }
-                    continue
+                    if (sortedPayloads.size > 1) {
+                        continue
+                    }
                 }
 
                 val displayTitle = parsedMeta?.name ?: stream.label
@@ -9894,20 +9956,22 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val sessionTs = System.currentTimeMillis()
                     val totalSourcesCount = sortedPayloads.size.coerceAtLeast(1)
                     val unifiedStreamUrl =
-                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=52"
+                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=53"
 
                     if (!prewarmedTopStream) {
                         prewarmedTopStream = true
                         purgeStaleExoPlayerSimpleCache()
-                        prewarmTorrServerStream(
-                            localTorrentUrl = localTorrentUrl,
-                            magnetFallbackUrl = magnetFallbackUrl,
-                            exactIndex = exactFileIndex,
-                            seasonNum = targetSeason,
-                            epNum = targetEp,
-                            knownHash = resolvedHash,
-                            localPort = localPort
-                        )
+                        if (!isParsedArchiveOnly) {
+                            prewarmTorrServerStream(
+                                localTorrentUrl = localTorrentUrl,
+                                magnetFallbackUrl = magnetFallbackUrl,
+                                exactIndex = exactFileIndex,
+                                seasonNum = targetSeason,
+                                epNum = targetEp,
+                                knownHash = resolvedHash,
+                                localPort = localPort
+                            )
+                        }
                     }
 
                     callback.invoke(
@@ -10008,6 +10072,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     } else {
                         "North: Archive-only release (.rar/.iso), trying next source..."
                     }
+                    NorthDebugLogger.log("WARN", "STREAM_SKIP", "[${queryHashHint.take(10)}] Archive-only release rejected (sources=$totalSourcesCount)")
                     showDeadSwarmToastThrottled(queryHashHint, msg, postFollowUp = isSingleSource)
                     throw java.io.IOException("Archive-only release $queryHashHint")
                 }
@@ -10019,6 +10084,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     } else {
                         "North: No active seeders$suffix, trying next source..."
                     }
+                    NorthDebugLogger.log("WARN", "STREAM_SKIP", "[${queryHashHint.take(10)}] Dead swarm fast-fail$suffix")
                     showDeadSwarmToastThrottled(queryHashHint, msg, postFollowUp = isSingleSource)
                     throw java.io.IOException("No reachable seeders for torrent $queryHashHint")
                 }
@@ -10043,6 +10109,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     } else {
                         "North: Could not load torrent metadata from NordicBytes."
                     }
+                    NorthDebugLogger.log("ERROR", "STREAM_RESOLVE", "[${hKey.take(10)}] $msg")
                     showDeadSwarmToastThrottled(hKey, msg, postFollowUp = isSingleSource)
                     throw java.io.IOException(msg)
                 }
@@ -10200,7 +10267,24 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 }
             }
 
-            if ((response.code == 404 || response.code == 410 || response.code >= 500) && !castQueryForRetry.isNullOrBlank()) {
+            if (response.code == 416 && !req.header("Range").isNullOrBlank()) {
+                NorthDebugLogger.log("WARN", "STREAM_HTTP", "[${hashLower.take(10)}] TorrServer HTTP 416 on Range=${req.header("Range")} -> retrying bytes=0-")
+                try {
+                    response.close()
+                } catch (_: Throwable) {
+                }
+                val resetRangeReq = activeReq.newBuilder()
+                    .header("Range", "bytes=0-")
+                    .build()
+                response = initialChain.proceed(resetRangeReq)
+            }
+
+            if ((response.code == 400 || response.code == 403 || response.code == 404 || response.code == 410 || response.code >= 500) && !castQueryForRetry.isNullOrBlank()) {
+                NorthDebugLogger.log(
+                    "WARN",
+                    "STREAM_HTTP",
+                    "[${hashLower.take(10)}] TorrServer HTTP ${response.code} (range=${req.header("Range") ?: "none"}) -> retrying fresh re-add"
+                )
                 try {
                     response.close()
                 } catch (_: Throwable) {
@@ -10209,6 +10293,14 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 if (retried != null) {
                     response = retried
                 }
+            }
+
+            if (response.code !in 200..299) {
+                NorthDebugLogger.log(
+                    "ERROR",
+                    "STREAM_HTTP",
+                    "[${hashLower.take(10)}] Final TorrServer HTTP ${response.code} (range=${req.header("Range") ?: "none"})"
+                )
             }
 
             // Go's http.ServeContent returns 200/206 headers in <2ms BEFORE downloading any torrent bytes!

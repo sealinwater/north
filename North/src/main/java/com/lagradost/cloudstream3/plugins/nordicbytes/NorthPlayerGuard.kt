@@ -427,6 +427,12 @@ object NorthPlayerGuard {
                     is ErrorEvent -> {
                         val err = ev.error
                         val sinceSeekMs = System.currentTimeMillis() - lastSeekAtMs
+                        val rootCause = generateSequence(err) { it.cause }.lastOrNull()
+                        val rootDetail = if (rootCause != null && rootCause !== err) {
+                            " | cause=${rootCause.javaClass.simpleName}: ${rootCause.message.orEmpty().take(120)}"
+                        } else {
+                            ""
+                        }
                         NorthDebugLogger.log(
                             "ERROR",
                             "PLAYER_EVENT",
@@ -438,7 +444,7 @@ object NorthPlayerGuard {
                         } else {
                             NorthDebugLogger.reportHandledFatalAsync(
                                 "PLAYER_ERROR_EVENT",
-                                "Player ErrorEvent: ${err.javaClass.simpleName}: ${err.message}",
+                                "Player ErrorEvent: ${err.javaClass.simpleName}: ${err.message}$rootDetail",
                                 err
                             )
                         }

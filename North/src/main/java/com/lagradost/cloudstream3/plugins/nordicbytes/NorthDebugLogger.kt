@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
  */
 object NorthDebugLogger {
 
-    private const val PLUGIN_VERSION = 52
+    private const val PLUGIN_VERSION = 53
     private const val LOG_FILE_NAME = "north_debug.log"
     private const val PREV_LOG_FILE_NAME = "north_debug.prev.log"
     private const val PENDING_CRASH_FILE_NAME = "north_pending_crash.json"
@@ -130,9 +130,30 @@ object NorthDebugLogger {
         }
         val safeMsg = redactSecrets(message).replace("\r", " ").replace("\n", " | ").take(900)
         val errSuffix = if (error != null) {
-            val cls = error.javaClass.simpleName
-            val em = redactSecrets(error.message.orEmpty()).replace("\r", " ").replace("\n", " ").take(240)
-            " :: $cls($em)"
+            buildString {
+                append(" :: ")
+                var cur: Throwable? = error
+                var depth = 0
+                while (cur != null && depth < 4) {
+                    if (depth > 0) append(" <- ")
+                    val cls = cur.javaClass.simpleName
+                    val codeName = try {
+                        val m = cur.javaClass.getMethod("getErrorCodeName")
+                        (m.invoke(cur) as? String)?.takeIf { it.isNotBlank() }
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    val em = redactSecrets(cur.message.orEmpty()).replace("\r", " ").replace("\n", " ").take(180)
+                    append(cls).append("(")
+                    if (codeName != null) {
+                        append(codeName)
+                        if (em.isNotBlank()) append(": ")
+                    }
+                    append(em).append(")")
+                    cur = cur.cause
+                    depth++
+                }
+            }
         } else {
             ""
         }
