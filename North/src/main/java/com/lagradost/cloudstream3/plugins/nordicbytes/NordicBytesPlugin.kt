@@ -125,7 +125,7 @@ class NordicBytesPlugin : Plugin() {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("NordicBytesPrefs", Context.MODE_PRIVATE)
         NordicBytesProvider.torrentsCacheDirPath = "${appContext.cacheDir.path}/torrents"
-        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro.mp4"
+        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro_v54.mp4"
         NordicBytesProvider.isSkipIntrosEnabled = prefs.getBoolean("skip_intros", true)
         NordicBytesProvider.playNorthIntroEnabled = prefs.getBoolean("play_north_intro", true)
         if (prefs.contains("proxy_api_url")) {
@@ -134,14 +134,15 @@ class NordicBytesPlugin : Plugin() {
         NordicBytesProvider.proxyApiBaseUrl = NordicBytesProvider.DEFAULT_PROXY_API_URL.trim().trimEnd('/')
         NorthDebugLogger.init(appContext, NordicBytesProvider.proxyApiBaseUrl)
         NorthPlayerGuard.startActivityLifecycleWatcher(appContext)
-        if (prefs.getInt("exo_cache_purged_version", 0) < 33) {
+        if (prefs.getInt("exo_cache_purged_version", 0) < 54) {
             try {
                 File(appContext.cacheDir, "exoplayer").deleteRecursively()
                 File(appContext.cacheDir, "http_cache").deleteRecursively()
                 File(appContext.cacheDir, "north_intro.mp4").delete()
+                File(appContext.cacheDir, "north_intro_v54.mp4").delete()
             } catch (_: Throwable) {
             }
-            prefs.edit().putInt("exo_cache_purged_version", 33).apply()
+            prefs.edit().putInt("exo_cache_purged_version", 54).apply()
         }
         NordicBytesProvider.clearNorthRepoLinkCache()
         NordicBytesProvider.purgeStaleExoPlayerSimpleCache()
@@ -337,7 +338,7 @@ class NordicBytesPlugin : Plugin() {
         }
 
         val subtitle = TextView(context).apply {
-            text = "NORTH • SEALINWATER • V53"
+            text = "NORTH • SEALINWATER • V54"
             textSize = 11f
             setTextColor(Color.parseColor("#38BDF8"))
             typeface = Typeface.DEFAULT_BOLD
@@ -856,7 +857,7 @@ class NordicBytesPlugin : Plugin() {
             setOnClickListener {
                 try {
                     val logText = buildString {
-                        append("=== North v53 Debug Log ===\n")
+                        append("=== North v54 Debug Log ===\n")
                         append(NordicBytesProvider.getLastTrackerDiagnosticSummary()).append("\n\n")
                         append(NorthDebugLogger.getRecentLines(120).joinToString("\n"))
                     }

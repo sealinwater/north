@@ -1,15 +1,15 @@
 [
     {
-        "url": "https://raw.githubusercontent.com/sealinwater/north/builds/North.cs3?v=53",
+        "url": "https://raw.githubusercontent.com/sealinwater/north/builds/North.cs3?v=54",
         "status": 1,
-        "version": 53,
+        "version": 54,
         "name": "North",
         "internalName": "North",
         "authors": [
             "North • sealinwater"
         ],
         "description": "⚠️ ACCOUNT API KEY REQUIRED: You need a NordicBytes (nordicbytes.org) account and API key to use North. How to get set up: 1) Apply at https://nordicbytes.org/application. Everything you write in your application text and experience level is public so members can vouch for you, so never put your real name, address, or personal info in there. Your email and at least 2 tracker proof screenshots + profile links are only shown to staff (you do need proofs or the application gets rejected). 2) Once you can log in at nordicbytes.org, go to Profile -> Settings -> API Key and copy your UNIT3D API token. 3) In Cloudstream, go to Settings -> Extensions -> North (gear icon), paste your key, and hit Save. Includes the Nordic Aurora intro, seekable MKV/MP4 playback, Chromecast stereo audio support, skip intro buttons, and Ghost Ratio protection.",
-        "fileSize": 324347,
+        "fileSize": 326644,
         "repositoryUrl": "https://github.com/sealinwater/north",
         "language": "da",
         "tvTypes": [
@@ -20,6 +20,6 @@
         ],
         "iconUrl": "https://raw.githubusercontent.com/sealinwater/north/builds/icon.png",
         "apiVersion": 1,
-        "fileHash": "sha256-e48af2625dea4cd0211b8af7b2d6ff0c2117bb73f23433f82e0a9b5273364709"
+        "fileHash": "sha256-593a58cdb51fe5a1eefa35b1ad4d3c27f398cf7fe348c5411f9c596cb72b5511"
     }
 ]

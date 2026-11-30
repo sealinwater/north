@@ -160,6 +160,11 @@ object NorthPlayerGuard {
         mainHandler.post {
             try {
                 val currentPlayer = playerFrag.player ?: return@post
+                if (currentPlayer !is SafeValidatedIPlayer &&
+                    currentPlayer.javaClass.name.contains("SafeValidatedIPlayer")
+                ) {
+                    return@post
+                }
                 val guarded: SafeValidatedIPlayer = if (currentPlayer is SafeValidatedIPlayer) {
                     currentPlayer
                 } else {

@@ -514,7 +514,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             "https://ais-pre-fs5ruodr554drkqvwa77pe-203047830676.europe-west1.run.app"
 
         const val CDN_INTRO_VIDEO_URL =
-            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=33"
+            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=54"
 
         // Shared bounded caches to prevent HTTP 429 rate-limiting and native/Dalvik OOM
         private val apiResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -1031,7 +1031,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         fun precacheNorthIntroAsync() {
             val targetPath = northIntroCacheFilePath.ifBlank {
                 val ctx = CommonActivity.activity?.applicationContext ?: (getContext() as? Context)?.applicationContext
-                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro.mp4" } ?: ""
+                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v54.mp4" } ?: ""
             }
             if (targetPath.isNotBlank()) northIntroCacheFilePath = targetPath
             if (targetPath.isBlank()) return
@@ -1269,11 +1269,11 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                         setPadding(0, dpPx(12), 0, 0)
                     }
                     val mottoText = TextView(act).apply {
-                        text = "AURORA BOREALIS  •  TRUE NORDIC STREAMING"
-                        textSize = 9.5f
+                        text = "A U R O R A   E D I T I O N"
+                        textSize = 10f
                         setTextColor(Color.parseColor("#6EE7B7"))
                         typeface = Typeface.DEFAULT_BOLD
-                        letterSpacing = 0.24f
+                        letterSpacing = 0.26f
                         gravity = Gravity.CENTER
                         setPadding(0, dpPx(6), 0, 0)
                     }
@@ -1350,7 +1350,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                                 setVideoURI(introUri)
                                 setOnPreparedListener { mp ->
                                     try {
-                                        mp.setVolume(0.7f, 0.7f)
+                                        mp.setVolume(0.92f, 0.92f)
                                         start()
                                     } catch (_: Throwable) {
                                     }
@@ -1434,8 +1434,8 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     }
                     mainHandler.post(holdPauseTask!!)
 
-                    // Safety deadline so content always starts cleanly (~2.65s) even if VideoView doesn't fire completion
-                    mainHandler.postDelayed({ finishIntro() }, 2_650L)
+                    // Safety deadline so content always starts cleanly (~5.85s) even if VideoView doesn't fire completion
+                    mainHandler.postDelayed({ finishIntro() }, 5_850L)
                 }
             }
             mainHandler.postDelayed(pollTask, 80L)
@@ -1497,11 +1497,16 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
 
         private fun isPaddingOrNonMediaPath(fullPath: String): Boolean {
             val lower = fullPath.lowercase(Locale.ROOT)
-            val baseName = lower.substringAfterLast("/")
+            val baseName = lower.substringAfterLast("/").substringAfterLast("\\")
             return baseName.startsWith("_____padding_file") ||
                 baseName.contains("____padding_file") ||
                 lower.contains("/.pad/") ||
-                baseName == "padding_file"
+                baseName == "padding_file" ||
+                baseName.startsWith("._") ||
+                lower.contains("/__macosx/") ||
+                lower.startsWith("__macosx/") ||
+                baseName == ".ds_store" ||
+                baseName == "thumbs.db"
         }
 
         fun resolveMainMovieFileIndexStatic(files: List<Pair<String, Long>>): Int {
@@ -3537,33 +3542,42 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 return null
             }
 
-            if (epNum > 0) {
-                val posMatch = matchEpisodeFileIndexStatic(
-                    fileNames = items.map { it.second },
-                    seasonNum = seasonNum.coerceAtLeast(1),
-                    epNum = epNum
-                )
-                if (posMatch != null && posMatch in 1..items.size) {
-                    val chosen = items[posMatch - 1]
-                    return Pair(chosen.first, chosen.second)
-                }
-            }
-
-            // Verify whether requestedIndex already points to a genuine non-sample video file
-            val exactEntry = items.firstOrNull { it.first == requestedIndex }
-            if (exactEntry != null && PLAYABLE_VIDEO_REGEX.containsMatchIn(exactEntry.second) &&
-                !exactEntry.second.contains("sample", ignoreCase = true) &&
-                !isDvdMenuVob(exactEntry.second)
-            ) {
-                return Pair(exactEntry.first, exactEntry.second)
-            }
-
-            // Otherwise pick the largest non-sample video file (NEVER fall back to .nfo/.ifo/.bup/.jpg/.srt!)
             val nonSampleVideos = items.filter {
                 PLAYABLE_VIDEO_REGEX.containsMatchIn(it.second) &&
                     !it.second.contains("sample", ignoreCase = true)
             }
             val preferredVideos = nonSampleVideos.filter { !isDvdMenuVob(it.second) }.ifEmpty { nonSampleVideos }
+            val hasSubstantialVideo = preferredVideos.any { it.third >= 10L * 1024L * 1024L }
+            val minReasonableBytes = if (hasSubstantialVideo) 2L * 1024L * 1024L else 0L
+
+            if (epNum > 0) {
+                val eligibleForEp = if (hasSubstantialVideo) {
+                    items.filter { !PLAYABLE_VIDEO_REGEX.containsMatchIn(it.second) || it.third >= minReasonableBytes }
+                } else {
+                    items
+                }
+                val posMatch = matchEpisodeFileIndexStatic(
+                    fileNames = eligibleForEp.map { it.second },
+                    seasonNum = seasonNum.coerceAtLeast(1),
+                    epNum = epNum
+                )
+                if (posMatch != null && posMatch in 1..eligibleForEp.size) {
+                    val chosen = eligibleForEp[posMatch - 1]
+                    return Pair(chosen.first, chosen.second)
+                }
+                // For episodes, allow requestedIndex if it points to a valid non-stub video file
+                val exactEntry = items.firstOrNull { it.first == requestedIndex }
+                if (exactEntry != null && PLAYABLE_VIDEO_REGEX.containsMatchIn(exactEntry.second) &&
+                    !exactEntry.second.contains("sample", ignoreCase = true) &&
+                    !isDvdMenuVob(exactEntry.second) &&
+                    exactEntry.third >= minReasonableBytes
+                ) {
+                    return Pair(exactEntry.first, exactEntry.second)
+                }
+            }
+
+            // For movies (epNum == 0) or episode fallback: ALWAYS pick the largest non-sample playable video file
+            // so a small trailer/featurette/stub at index=1 can never shadow the actual movie at index=2!
             val largestVideo = preferredVideos.maxByOrNull { it.third }
             if (largestVideo != null) {
                 return Pair(largestVideo.first, largestVideo.second)
@@ -3870,10 +3884,26 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                             val safeFileName = sanitizeTorrStreamFileName(rawPath)
                             val builtStreamUrl = "$baseUrl/stream/$safeFileName?link=$hash&index=$resolvedId&play"
                             val extLabel = safeFileName.substringAfterLast(".", "mkv")
+                            val fileSummary = buildString {
+                                if (statsArr != null && statsArr.length() > 0) {
+                                    val limit = min(statsArr.length(), 6)
+                                    for (i in 0 until limit) {
+                                        val st = statsArr.optJSONObject(i) ?: continue
+                                        val fid = if (st.has("id")) st.optInt("id", i + 1) else (i + 1)
+                                        val fp = st.optString("path", "")
+                                        val flen = st.optLong("length", 0L)
+                                        val fext = fp.substringAfterLast(".", "").lowercase(Locale.ROOT).take(6)
+                                        val fmb = flen / (1024L * 1024L)
+                                        if (isNotEmpty()) append(",")
+                                        append("$fid:.$fext(${fmb}MB)")
+                                    }
+                                    if (statsArr.length() > limit) append(",+${statsArr.length() - limit}")
+                                }
+                            }
                             NorthDebugLogger.log(
                                 "INFO",
                                 "STREAM_RESOLVE",
-                                "[${hash.take(10)}] Stream target index=$resolvedId, ext=.$extLabel, files=${statsArr?.length() ?: 0}"
+                                "[${hash.take(10)}] Target index=$resolvedId, ext=.$extLabel, files=${statsArr?.length() ?: 0} [$fileSummary]"
                             )
                             castStreamUrlCache[cacheKey] = builtStreamUrl
                             return builtStreamUrl
@@ -9956,7 +9986,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val sessionTs = System.currentTimeMillis()
                     val totalSourcesCount = sortedPayloads.size.coerceAtLeast(1)
                     val unifiedStreamUrl =
-                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=53"
+                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=54"
 
                     if (!prewarmedTopStream) {
                         prewarmedTopStream = true
@@ -10334,18 +10364,65 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             }
 
             if (response.code in 200..299 && !req.method.equals("HEAD", ignoreCase = true)) {
+                val respCt = response.header("Content-Type").orEmpty().lowercase(Locale.ROOT)
+                val respLen = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                val isUnexpectedNonMedia = respLen == 0L ||
+                    respCt.startsWith("text/") ||
+                    respCt.contains("json") ||
+                    respCt.contains("html")
+                if (isUnexpectedNonMedia && !castQueryForRetry.isNullOrBlank()) {
+                    NorthDebugLogger.log(
+                        "WARN",
+                        "STREAM_HTTP",
+                        "[${hashLower.take(10)}] Unexpected TorrServer payload (code=${response.code}, ct=$respCt, len=$respLen) -> retrying fresh re-add"
+                    )
+                    try {
+                        response.close()
+                    } catch (_: Throwable) {
+                    }
+                    val retried = retryWithFreshReAdd()
+                    if (retried != null) {
+                        response = retried
+                    }
+                }
+            }
+
+            if (response.code in 200..299 && !req.method.equals("HEAD", ignoreCase = true)) {
                 val rawBody = response.body
                 if (rawBody != null) {
                     val trackedHashLower = hashLower
                     val trackedActiveHash = activeHash
                     val trackedIsSingleSource = isSingleSource
+                    val trackedIsStartRange = isStartRange
+                    val trackedRespCode = response.code
+                    val trackedRespCt = response.header("Content-Type").orEmpty().ifBlank { "none" }
+                    val trackedRespLen = response.header("Content-Length").orEmpty().ifBlank { "-1" }
                     val trackedBody = object : okhttp3.ResponseBody() {
                         private var deliveredAnyByte = false
+                        private var loggedFirstMagic = false
                         private val wrappedSource: okio.BufferedSource = object : okio.ForwardingSource(rawBody.source()) {
                             override fun read(sink: okio.Buffer, byteCount: Long): Long {
                                 return try {
+                                    val prevSize = sink.size
                                     val n = super.read(sink, byteCount)
                                     if (n > 0L) {
+                                        if (!loggedFirstMagic && trackedIsStartRange) {
+                                            loggedFirstMagic = true
+                                            try {
+                                                val sampleLen = min(n, 12L).toInt()
+                                                val sb = StringBuilder(sampleLen * 2)
+                                                for (idx in 0 until sampleLen) {
+                                                    val b = sink[prevSize + idx.toLong()].toInt() and 0xFF
+                                                    sb.append(String.format(Locale.ROOT, "%02x", b))
+                                                }
+                                                NorthDebugLogger.log(
+                                                    "INFO",
+                                                    "STREAM_MAGIC",
+                                                    "[${trackedHashLower.take(10)}] code=$trackedRespCode, ct=$trackedRespCt, len=$trackedRespLen, magic=$sb"
+                                                )
+                                            } catch (_: Throwable) {
+                                            }
+                                        }
                                         deliveredAnyByte = true
                                         val okNow = System.currentTimeMillis()
                                         lastKeepAliveTouchMs = okNow
@@ -10354,6 +10431,13 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                                             zeroPeerTimeoutCount.remove(trackedHashLower)
                                             deadSwarmHashes.remove(trackedHashLower)
                                         }
+                                    } else if (n == -1L && !deliveredAnyByte && trackedIsStartRange && !loggedFirstMagic) {
+                                        loggedFirstMagic = true
+                                        NorthDebugLogger.log(
+                                            "WARN",
+                                            "STREAM_MAGIC",
+                                            "[${trackedHashLower.take(10)}] Immediate EOF (0 bytes) code=$trackedRespCode, ct=$trackedRespCt, len=$trackedRespLen"
+                                        )
                                     }
                                     n
                                 } catch (bodyErr: java.io.IOException) {
