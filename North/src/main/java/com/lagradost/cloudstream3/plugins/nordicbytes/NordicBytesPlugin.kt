@@ -338,7 +338,7 @@ class NordicBytesPlugin : Plugin() {
         }
 
         val subtitle = TextView(context).apply {
-            text = "NORTH • SEALINWATER • V54"
+            text = "NORTH • SEALINWATER • V55"
             textSize = 11f
             setTextColor(Color.parseColor("#38BDF8"))
             typeface = Typeface.DEFAULT_BOLD
@@ -857,7 +857,7 @@ class NordicBytesPlugin : Plugin() {
             setOnClickListener {
                 try {
                     val logText = buildString {
-                        append("=== North v54 Debug Log ===\n")
+                        append("=== North v55 Debug Log ===\n")
                         append(NordicBytesProvider.getLastTrackerDiagnosticSummary()).append("\n\n")
                         append(NorthDebugLogger.getRecentLines(120).joinToString("\n"))
                     }

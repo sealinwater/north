@@ -3525,10 +3525,15 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             epNum: Int
         ): Pair<Int, String>? {
             if (statsArr == null || statsArr.length() == 0) return null
+            val firstSt = statsArr.optJSONObject(0)
+            val isZeroBased = firstSt != null && (!firstSt.has("id") || firstSt.optInt("id", 0) == 0)
             val items = ArrayList<Triple<Int, String, Long>>(statsArr.length())
             for (i in 0 until statsArr.length()) {
                 val st = statsArr.optJSONObject(i) ?: continue
-                val id = if (st.has("id")) st.optInt("id", i + 1) else (i + 1)
+                // CloudStream's recloudstream/torrentserver uses 0-based `Id: i` with Go `json:"id,omitempty"`,
+                // which omits `"id"` from JSON when `Id == 0`! Upstream YouROK/TorrServer uses 1-based `Id: i+1`
+                // and always emits `"id"`. Defaulting to `i` handles BOTH servers accurately!
+                val id = if (st.has("id")) st.optInt("id", i) else i
                 val path = st.optString("path", "").trim()
                 val length = st.optLong("length", 0L)
                 if (path.isNotBlank() && !isPaddingOrNonMediaPath(path)) {
@@ -3565,8 +3570,9 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val chosen = eligibleForEp[posMatch - 1]
                     return Pair(chosen.first, chosen.second)
                 }
-                // For episodes, allow requestedIndex if it points to a valid non-stub video file
-                val exactEntry = items.firstOrNull { it.first == requestedIndex }
+                // For episodes, allow requestedIndex (1-based hint) if it points to a valid non-stub video file
+                val targetRequestedId = if (isZeroBased) (requestedIndex - 1).coerceAtLeast(0) else requestedIndex.coerceAtLeast(1)
+                val exactEntry = items.firstOrNull { it.first == targetRequestedId }
                 if (exactEntry != null && PLAYABLE_VIDEO_REGEX.containsMatchIn(exactEntry.second) &&
                     !exactEntry.second.contains("sample", ignoreCase = true) &&
                     !isDvdMenuVob(exactEntry.second) &&
@@ -3879,7 +3885,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                                 removeTorrServerHashSync(baseUrl, hash)
                                 return null
                             }
-                            val resolvedId = resolvedFile?.first ?: exactIndex.coerceAtLeast(1)
+                            val resolvedId = resolvedFile?.first ?: (exactIndex - 1).coerceAtLeast(0)
                             val rawPath = resolvedFile?.second ?: "video.mkv"
                             val safeFileName = sanitizeTorrStreamFileName(rawPath)
                             val builtStreamUrl = "$baseUrl/stream/$safeFileName?link=$hash&index=$resolvedId&play"
@@ -3889,7 +3895,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                                     val limit = min(statsArr.length(), 6)
                                     for (i in 0 until limit) {
                                         val st = statsArr.optJSONObject(i) ?: continue
-                                        val fid = if (st.has("id")) st.optInt("id", i + 1) else (i + 1)
+                                        val fid = if (st.has("id")) st.optInt("id", i) else i
                                         val fp = st.optString("path", "")
                                         val flen = st.optLong("length", 0L)
                                         val fext = fp.substringAfterLast(".", "").lowercase(Locale.ROOT).take(6)
@@ -9986,7 +9992,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val sessionTs = System.currentTimeMillis()
                     val totalSourcesCount = sortedPayloads.size.coerceAtLeast(1)
                     val unifiedStreamUrl =
-                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=54"
+                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=55"
 
                     if (!prewarmedTopStream) {
                         prewarmedTopStream = true
