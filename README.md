@@ -1,56 +1,54 @@
-# North • Cloudstream 3 Extension Repository (`sealinwater/north`)
+# North
 
-**North** is a Deep Blue Nordic & Danish Movies & TV Series extension for Cloudstream 3, featuring a pre-roll **NORTH** studio intro, seekable MKV/MP4 torrent streaming, real-time Chromecast stereo AAC audio transcoding, validated TheIntroDB/IntroDB skip buttons, and Ghost Ratio protection.
+CloudStream 3 extension for Nordic and Danish movies, series, and documentaries via NordicBytes.
 
-> ⚠️ **ACCOUNT API KEY REQUIRED:**  
-> North connects to the private **NordicBytes** tracker (`https://nordicbytes.org`). **An active NordicBytes account and personal UNIT3D API Key are required to make this extension work.**
+## Requirements
 
----
+North connects to the private NordicBytes tracker (`nordicbytes.org`). You need an active account and a personal UNIT3D API token.
 
-## 🔑 How to Sign Up & Get Your API Key
+### Getting an account and API key
 
-### Step 1: Apply for an Account at [`https://nordicbytes.org/application`](https://nordicbytes.org/application)
+1. **Apply at [nordicbytes.org/application](https://nordicbytes.org/application)**
+   - Your application text and experience level are public to members for vouching. Do not include your real name, address, or other personal information.
+   - Your email address and tracker proofs are only visible to staff.
+   - Include at least 2 tracker proof screenshots (Screenshot URL + Profile URL) showing your username, ratio, and upload/download stats. Applications without proofs are rejected.
+2. **Copy your API token**
+   - Log in at [nordicbytes.org/login](https://nordicbytes.org/login).
+   - Open **Profile -> Settings -> API Key / Security** and copy your UNIT3D API token.
+3. **Configure in CloudStream**
+   - Go to **Settings -> Extensions -> North** (gear icon).
+   - Paste your token into **NordicBytes API Key** and tap **Save & Restart**.
+   - Alternatively, enter `apikey:YOUR_TOKEN` directly in the CloudStream search bar.
 
-If you do not already have a NordicBytes account, submit an application at **[https://nordicbytes.org/application](https://nordicbytes.org/application)**:
+## Installation
 
-1. **Your Application is Public (`Your application` & `Your experience with private trackers`):**
-   - Everything you write in your application text and your experience level (e.g., *"New — I haven’t used private trackers before"* or experienced) is **visible to every member of the community**.
-   - Community members read your application to decide whether to vouch for you. Be honest, be specific, and make it count.
-   - ⚠️ **Do NOT, under any circumstance, include your real name, home address, or any other personal identifiable information (PII).**
-2. **Where Are You From? (`Anonymous`):**
-   - Optional — shown to the community alongside your application.
-3. **Email Address (`Staff only`):**
-   - Visible **only to staff**.
-4. **Tracker Proofs (`Staff only` — Required):**
-   - Provide **at least 2 screenshots** (`Screenshot URL` + `Profile URL`) showing your tracker membership — username, ratio, and upload/download stats.
-   - *Required; no proof = automatic rejection.*
-
-### Step 2: Generate / Copy Your API Key
-
-1. Once your account is approved, log in at **[https://nordicbytes.org/login](https://nordicbytes.org/login)**.
-2. Click your **Profile Avatar (top right) → Settings → API Key / Security** (`API Token`).
-3. Copy your personal **UNIT3D API Token**.
-
-### Step 3: Add Your API Key in Cloudstream
-
-1. In Cloudstream, go to **Settings → Extensions** and tap the **⚙️ Gear Icon** next to **North**.
-2. Paste your token into **North (NordicBytes) API Key**.
-3. Tap **✓ Save & Restart CloudStream** *(or type `apikey:YOUR_TOKEN` directly in the Cloudstream search bar)*.
-
----
-
-## 📦 Install in Cloudstream
-
-- **Shortcode (`py.md`):** `!pwahR` *(or `https://py.md/pwahR`)*
-- **Repository Manifest URL:**
+- **Shortcode (`py.md`):** `!north` or `!pwahR`
+- **Repository URL:**
   ```text
   https://raw.githubusercontent.com/sealinwater/north/builds/repo.json
   ```
-- **1-Tap Deep Link:**
+- **Direct install link:**
   ```text
   cloudstreamrepo://raw.githubusercontent.com/sealinwater/north/builds/repo.json
   ```
-- **Direct Plugin Download (`.cs3`):**
+- **Direct plugin download:**
   ```text
   https://raw.githubusercontent.com/sealinwater/north/builds/North.cs3
   ```
+
+## Features
+
+- Seekable MKV and MP4 torrent playback through TorrServer
+- Real-time Chromecast stereo AAC audio downmix for surround tracks
+- Intro, recap, and credits skip markers (TheIntroDB and IntroDB)
+- Automatic Danish, Nordic, and English subtitle lookup
+- Stealth Ghost Proxy (0 B download reporting, hidden from tracker peer lists)
+- Optional qBittorrent WebUI and webhook forwarding for 48h auto-seeding
+
+## Building from source
+
+```bash
+./gradlew :North:make
+```
+
+The compiled plugin is written to `North/build/North.cs3`.
