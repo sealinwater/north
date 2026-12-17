@@ -125,7 +125,7 @@ class NordicBytesPlugin : Plugin() {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("NordicBytesPrefs", Context.MODE_PRIVATE)
         NordicBytesProvider.torrentsCacheDirPath = "${appContext.cacheDir.path}/torrents"
-        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro_v56.mp4"
+        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro_v56b.mp4"
         NordicBytesProvider.isSkipIntrosEnabled = prefs.getBoolean("skip_intros", true)
         NordicBytesProvider.playNorthIntroEnabled = prefs.getBoolean("play_north_intro", true)
         if (prefs.contains("proxy_api_url")) {
@@ -134,16 +134,17 @@ class NordicBytesPlugin : Plugin() {
         NordicBytesProvider.proxyApiBaseUrl = NordicBytesProvider.DEFAULT_PROXY_API_URL.trim().trimEnd('/')
         NorthDebugLogger.init(appContext, NordicBytesProvider.proxyApiBaseUrl)
         NorthPlayerGuard.startActivityLifecycleWatcher(appContext)
-        if (prefs.getInt("exo_cache_purged_version", 0) < 56) {
+        if (prefs.getInt("exo_cache_purged_version", 0) < 562) {
             try {
                 File(appContext.cacheDir, "exoplayer").deleteRecursively()
                 File(appContext.cacheDir, "http_cache").deleteRecursively()
                 File(appContext.cacheDir, "north_intro.mp4").delete()
                 File(appContext.cacheDir, "north_intro_v54.mp4").delete()
                 File(appContext.cacheDir, "north_intro_v56.mp4").delete()
+                File(appContext.cacheDir, "north_intro_v56b.mp4").delete()
             } catch (_: Throwable) {
             }
-            prefs.edit().putInt("exo_cache_purged_version", 56).apply()
+            prefs.edit().putInt("exo_cache_purged_version", 562).apply()
         }
         NordicBytesProvider.clearNorthRepoLinkCache()
         NordicBytesProvider.purgeStaleExoPlayerSimpleCache()

@@ -513,7 +513,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         internal const val DEFAULT_PROXY_API_URL = ""
 
         const val CDN_INTRO_VIDEO_URL =
-            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=56"
+            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=56b"
 
         // Shared bounded caches to prevent HTTP 429 rate-limiting and native/Dalvik OOM
         private val apiResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -1030,7 +1030,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         fun precacheNorthIntroAsync() {
             val targetPath = northIntroCacheFilePath.ifBlank {
                 val ctx = CommonActivity.activity?.applicationContext ?: (getContext() as? Context)?.applicationContext
-                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v56.mp4" } ?: ""
+                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v56b.mp4" } ?: ""
             }
             if (targetPath.isNotBlank()) northIntroCacheFilePath = targetPath
             if (targetPath.isBlank()) return

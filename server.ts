@@ -833,7 +833,7 @@ const server = http.createServer(async (req, res) => {
         </div>
         <div class="lg:col-span-8">
           <div class="rounded-lg overflow-hidden border border-slate-800 bg-black">
-            <video controls playsinline preload="metadata" class="w-full aspect-video block bg-black" src="/north_intro.mp4?v=${PLUGIN_VERSION}"></video>
+            <video controls playsinline preload="metadata" class="w-full aspect-video block bg-black" src="/north_intro.mp4?v=${PLUGIN_VERSION}b"></video>
           </div>
         </div>
       </div>
