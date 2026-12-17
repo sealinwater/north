@@ -1,30 +1,54 @@
-# North • Cloudstream Extension Repository
+# North
 
-<p align="center">
-  <img src="icon.png" width="128" height="128" alt="North Logo" />
-</p>
+CloudStream 3 extension for Nordic and Danish movies, series, and documentaries via NordicBytes.
 
-**North** is a Deep Blue Cloudstream 3 extension designed for private Nordic tracker integration (`sealinwater/north`).
+## Requirements
 
-## 🚀 How to Install in Cloudstream 3
+North connects to the private NordicBytes tracker (`nordicbytes.org`). You need an active account and a personal UNIT3D API token.
 
-1. Open **Cloudstream 3**
-2. Go to **Settings ➜ Extensions ➜ Add Repository**
-3. Paste the **`py.md`** Short URL or direct GitHub Repository URL:
-   - **`py.md` Short URL:** `https://py.md/pwahR` (or shortcode `!pwahR` / `!north`)
-   - **Direct GitHub Repo URL:** `https://raw.githubusercontent.com/sealinwater/north/builds/repo.json`
+### Getting an account and API key
 
----
+1. **Apply at [nordicbytes.org/application](https://nordicbytes.org/application)**
+   - Your application text and experience level are public to members for vouching. Do not include your real name, address, or other personal information.
+   - Your email address and tracker proofs are only visible to staff.
+   - Include at least 2 tracker proof screenshots (Screenshot URL + Profile URL) showing your username, ratio, and upload/download stats. Applications without proofs are rejected.
+2. **Copy your API token**
+   - Log in at [nordicbytes.org/login](https://nordicbytes.org/login).
+   - Open **Profile -> Settings -> API Key / Security** and copy your UNIT3D API token.
+3. **Configure in CloudStream**
+   - Go to **Settings -> Extensions -> North** (gear icon).
+   - Paste your token into **NordicBytes API Key** and tap **Save & Restart**.
+   - Alternatively, enter `apikey:YOUR_TOKEN` directly in the CloudStream search bar.
 
-## ✨ Features
+## Installation
 
-- **100% Freeleech & 2x Double Upload Priority:** Built-in ratio builder modes to keep your tracker ratio healthy.
-- **Full Season Pack Episode Selector:** Automatically expands season packs into individual episode streams mapped via `#index=N` to TorrServer.
-- **ExoPlayer Compatibility Priority:** Ranks fast-playing `1080p`/`WEB-DL` streams ahead of heavy 50GB Blu-ray Remuxes.
-- **Playback & Language Preferences:** Configurable Auto-Skip Intros, Skip Resume Prompt, and Language Priority (Danish, Nordic Multi, English).
-- **Worry-Free 48h Auto-Seed Bridge:** Automatically forwards played magnet/torrent links to your qBittorrent WebUI, Seedbox, or Discord/Autobrr Webhook.
+- **Shortcode (`py.md`):** `!north` or `!pwahR`
+- **Repository URL:**
+  ```text
+  https://raw.githubusercontent.com/sealinwater/north/builds/repo.json
+  ```
+- **Direct install link:**
+  ```text
+  cloudstreamrepo://raw.githubusercontent.com/sealinwater/north/builds/repo.json
+  ```
+- **Direct plugin download:**
+  ```text
+  https://raw.githubusercontent.com/sealinwater/north/builds/North.cs3
+  ```
 
----
+## Features
 
-### Maintainer
-Maintained by **sealinwater**
+- Seekable MKV and MP4 torrent playback through TorrServer
+- Real-time Chromecast stereo AAC audio downmix for surround tracks
+- Intro, recap, and credits skip markers (TheIntroDB and IntroDB)
+- Automatic Danish, Nordic, and English subtitle lookup
+- Stealth Ghost Proxy (0 B download reporting, hidden from tracker peer lists)
+- Optional qBittorrent WebUI and webhook forwarding for 48h auto-seeding
+
+## Building from source
+
+```bash
+./gradlew :North:make
+```
+
+The compiled plugin is written to `North/build/North.cs3`.

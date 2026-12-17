@@ -1,0 +1,67 @@
+name: Build & Publish to Public Repository
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Build Plugins & Generate Index
+        run: |
+          chmod +x gradlew
+          mkdir -p ~/.gradle/caches/cloudstream/cloudstream ~/.gradle/caches/cloudstream/pre-release
+          curl -sL "https://github.com/recloudstream/cloudstream/releases/download/pre-release/classes.jar" -o ~/.gradle/caches/cloudstream/cloudstream/cloudstream.jar
+          cp ~/.gradle/caches/cloudstream/cloudstream/cloudstream.jar ~/.gradle/caches/cloudstream/pre-release/cloudstream.jar
+          ./gradlew :North:make makePluginsJson || (sleep 5 && ./gradlew :North:make makePluginsJson)
+
+      - name: Prepare Deployment Artifacts
+        run: |
+          mkdir -p deploy
+          cp North/build/North.cs3 deploy/North.cs3
+          cp North/build/North.cs3 deploy/NordicBytesPlugin.cs3
+          cp North/build/North.cs3 deploy/NordicBytes.cs3
+          cp repo.json deploy/repo.json
+          [ -f icon.png ] && cp icon.png deploy/icon.png
+          [ -f README.md ] && cp README.md deploy/README.md
+          [ -f public/north_intro.mp4 ] && cp public/north_intro.mp4 deploy/north_intro.mp4
+          python3 - << 'PYEOF'
+          import hashlib, json, os
+          cs3_path = "North/build/North.cs3"
+          file_size = os.path.getsize(cs3_path)
+          with open(cs3_path, "rb") as f:
+              file_hash = "sha256-" + hashlib.sha256(f.read()).hexdigest()
+          with open("build/plugins.json", "r") as f:
+              data = json.load(f)
+          for item in data:
+              ver = item.get("version", 56)
+              item["url"] = f"https://raw.githubusercontent.com/sealinwater/north/builds/North.cs3?v={ver}"
+              item["repositoryUrl"] = "https://github.com/sealinwater/north"
+              item["fileSize"] = file_size
+              item["fileHash"] = file_hash
+          with open("deploy/plugins.json", "w") as f:
+              json.dump(data, f, indent=4)
+          PYEOF
+
+      - name: Deploy to Builds Branch
+        uses: JamesIves/github-pages-deploy-action@v4
+        with:
+          token: ${{ secrets.PUBLIC_REPO_TOKEN || secrets.DEPLOY_TOKEN || secrets.PAT || secrets.GH_TOKEN || github.token }}
+          repository-name: sealinwater/north
+          branch: builds
+          folder: deploy

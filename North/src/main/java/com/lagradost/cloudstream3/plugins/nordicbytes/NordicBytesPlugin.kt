@@ -125,7 +125,7 @@ class NordicBytesPlugin : Plugin() {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("NordicBytesPrefs", Context.MODE_PRIVATE)
         NordicBytesProvider.torrentsCacheDirPath = "${appContext.cacheDir.path}/torrents"
-        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro_v54.mp4"
+        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro_v56.mp4"
         NordicBytesProvider.isSkipIntrosEnabled = prefs.getBoolean("skip_intros", true)
         NordicBytesProvider.playNorthIntroEnabled = prefs.getBoolean("play_north_intro", true)
         if (prefs.contains("proxy_api_url")) {
@@ -134,15 +134,16 @@ class NordicBytesPlugin : Plugin() {
         NordicBytesProvider.proxyApiBaseUrl = NordicBytesProvider.DEFAULT_PROXY_API_URL.trim().trimEnd('/')
         NorthDebugLogger.init(appContext, NordicBytesProvider.proxyApiBaseUrl)
         NorthPlayerGuard.startActivityLifecycleWatcher(appContext)
-        if (prefs.getInt("exo_cache_purged_version", 0) < 54) {
+        if (prefs.getInt("exo_cache_purged_version", 0) < 56) {
             try {
                 File(appContext.cacheDir, "exoplayer").deleteRecursively()
                 File(appContext.cacheDir, "http_cache").deleteRecursively()
                 File(appContext.cacheDir, "north_intro.mp4").delete()
                 File(appContext.cacheDir, "north_intro_v54.mp4").delete()
+                File(appContext.cacheDir, "north_intro_v56.mp4").delete()
             } catch (_: Throwable) {
             }
-            prefs.edit().putInt("exo_cache_purged_version", 54).apply()
+            prefs.edit().putInt("exo_cache_purged_version", 56).apply()
         }
         NordicBytesProvider.clearNorthRepoLinkCache()
         NordicBytesProvider.purgeStaleExoPlayerSimpleCache()
@@ -220,17 +221,17 @@ class NordicBytesPlugin : Plugin() {
         flCount: Int,
         doubleUpCount: Int
     ): String {
-        val ghostLabel = if (ghostRatio) "Active (Hidden from Peer List • 0 B Download)" else "Disabled"
-        val modeLabel = if (freeleechOnly) "100% Freeleech Only" else "All Releases (Freeleech & 2x UP #1)"
-        val bridgeLabel = if (hasSeedBridge) "Active (Auto-forwards played torrents)" else "Optional (Configure below)"
+        val ghostLabel = if (ghostRatio) "Active (Hidden from peer list, 0 B DL)" else "Disabled"
+        val modeLabel = if (freeleechOnly) "100% Freeleech Only" else "All Releases (Freeleech prioritized)"
+        val bridgeLabel = if (hasSeedBridge) "Configured" else "Not configured"
         return buildString {
-            append("✅ API Token Active & Connected to NordicBytes\n")
-            append("👻 Ghost Ratio Proxy: $ghostLabel\n")
-            append("🎁 Feed Filter: $modeLabel\n")
+            append("Status: Connected to NordicBytes\n")
+            append("Ghost Proxy: $ghostLabel\n")
+            append("Feed Filter: $modeLabel\n")
             if (flCount > 0 || doubleUpCount > 0) {
-                append("🔥 Feed Stats: $flCount Freeleech • $doubleUpCount Double Upload\n")
+                append("Active Feed: $flCount Freeleech, $doubleUpCount Double Upload\n")
             }
-            append("🌱 48h Auto-Seed Bridge: $bridgeLabel")
+            append("Auto-Seed Bridge: $bridgeLabel")
         }
     }
 
@@ -243,10 +244,10 @@ class NordicBytesPlugin : Plugin() {
     ) {
         if (apiToken.isBlank()) {
             onResult(
-                "⚠ ACCOUNT API KEY REQUIRED: North requires a NordicBytes account & API Key to work.\n" +
-                    "1) Apply at https://nordicbytes.org/application (see full guide below).\n" +
-                    "2) Copy your API Key from Profile → Settings → API Key on nordicbytes.org.\n" +
-                    "3) Paste your token below and tap Save & Restart CloudStream."
+                "API key required. North needs a NordicBytes account and UNIT3D API token.\n" +
+                    "1. Apply at nordicbytes.org/application (see guide below).\n" +
+                    "2. Copy your token from Profile -> Settings -> API Key.\n" +
+                    "3. Paste it below and tap Save & Restart."
             )
             return
         }
@@ -302,12 +303,12 @@ class NordicBytesPlugin : Plugin() {
                 } else {
                     filterConn.disconnect()
                     Handler(Looper.getMainLooper()).post {
-                        onResult("⚠ API Token rejected (HTTP $filterCode). Please check your NordicBytes API token.")
+                        onResult("API token rejected (HTTP $filterCode). Check your NordicBytes API token.")
                     }
                 }
             } catch (e: Exception) {
                 Handler(Looper.getMainLooper()).post {
-                    onResult("⚠ Connection error: ${e.localizedMessage ?: "Could not reach nordicbytes.org"}")
+                    onResult("Connection error: ${e.localizedMessage ?: "Could not reach nordicbytes.org"}")
                 }
             }
         }
@@ -329,29 +330,29 @@ class NordicBytesPlugin : Plugin() {
 
         val outerContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 18), dp(context, 14), dp(context, 18), dp(context, 14))
+            setPadding(dp(context, 18), dp(context, 16), dp(context, 18), dp(context, 14))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#040B16"))
-                cornerRadius = dp(context, 16).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1E3A8A"))
+                setColor(Color.parseColor("#070B12"))
+                cornerRadius = dp(context, 14).toFloat()
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
         }
 
         val subtitle = TextView(context).apply {
-            text = "NORTH • SEALINWATER • V55"
-            textSize = 11f
-            setTextColor(Color.parseColor("#38BDF8"))
+            text = "NORTH  ·  V56"
+            textSize = 10.5f
+            setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.1f
+            letterSpacing = 0.14f
         }
         outerContainer.addView(subtitle)
 
         val headerTitle = TextView(context).apply {
-            text = "North • Tracker & Ratio Hub"
-            textSize = 19f
-            setTextColor(Color.WHITE)
+            text = "Settings"
+            textSize = 20f
+            setTextColor(Color.parseColor("#F8FAFC"))
             typeface = Typeface.DEFAULT_BOLD
-            setPadding(0, dp(context, 2), 0, dp(context, 8))
+            setPadding(0, dp(context, 2), 0, dp(context, 10))
         }
         outerContainer.addView(headerTitle)
 
@@ -370,30 +371,29 @@ class NordicBytesPlugin : Plugin() {
         scrollView.addView(root)
         outerContainer.addView(scrollView, scrollParams)
 
-        // 1. LIVE ACCOUNT & RATIO STATUS CARD
+        // 1. CONNECTION STATUS
         val statsCard = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(context, 12), dp(context, 10), dp(context, 12), dp(context, 10))
+            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#081428"))
+                setColor(Color.parseColor("#0D131F"))
                 cornerRadius = dp(context, 10).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1D4ED8"))
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
         }
 
         val statsHeader = TextView(context).apply {
-            text = "NORTH • LIVE TRACKER & RATIO STATUS"
-            textSize = 10f
-            setTextColor(Color.parseColor("#60A5FA"))
+            text = "Connection"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#CBD5E1"))
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
         }
         statsCard.addView(statsHeader)
 
         val statsBody = TextView(context).apply {
-            text = "Verifying North API connection..."
+            text = "Checking NordicBytes connection..."
             textSize = 11.5f
-            setTextColor(Color.parseColor("#DBEAFE"))
+            setTextColor(Color.parseColor("#94A3B8"))
             setLineSpacing(dp(context, 2).toFloat(), 1.0f)
             setPadding(0, dp(context, 4), 0, 0)
         }
@@ -405,14 +405,13 @@ class NordicBytesPlugin : Plugin() {
             statsBody.text = resultText
         }
 
-        // 2. API TOKEN & RATIO PROTECTION CARD
+        // 2. ACCOUNT & PRIVACY
         val sectionLabel = TextView(context).apply {
-            text = "ACCOUNT & GHOST RATIO PROTECTION"
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#93C5FD"))
+            text = "Account & Proxy"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
-            setPadding(0, dp(context, 10), 0, dp(context, 4))
+            setPadding(0, dp(context, 12), 0, dp(context, 4))
         }
         root.addView(sectionLabel)
 
@@ -420,33 +419,33 @@ class NordicBytesPlugin : Plugin() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0B1B36"))
-                cornerRadius = dp(context, 12).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1E3A8A"))
+                setColor(Color.parseColor("#0D131F"))
+                cornerRadius = dp(context, 10).toFloat()
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
         }
 
         val cardTitle = TextView(context).apply {
-            text = "North (NordicBytes) API Key"
+            text = "NordicBytes API Key"
             textSize = 13f
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F8FAFC"))
             typeface = Typeface.DEFAULT_BOLD
         }
         card.addView(cardTitle)
 
         val input = EditText(context).apply {
-            hint = "Paste your UNIT3D API Token..."
-            setHintTextColor(Color.parseColor("#60A5FA"))
+            hint = "Paste UNIT3D API token"
+            setHintTextColor(Color.parseColor("#64748B"))
             setText(currentToken)
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F8FAFC"))
             textSize = 12.5f
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
             setSingleLine(true)
             setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#050D1D"))
+                setColor(Color.parseColor("#070B12"))
                 cornerRadius = dp(context, 8).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#2563EB"))
+                setStroke(dp(context, 1), Color.parseColor("#334155"))
             }
         }
         val inputParams = LinearLayout.LayoutParams(
@@ -456,8 +455,8 @@ class NordicBytesPlugin : Plugin() {
         card.addView(input, inputParams)
 
         val ghostRatioSwitch = Switch(context).apply {
-            text = "Stealth Ghost Proxy (Hide from Peer List & 0 B Download)"
-            setTextColor(Color.WHITE)
+            text = "Stealth Ghost Proxy (0 B DL, hidden from peer list)"
+            setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 12.5f
             isChecked = currentGhostRatio
             setPadding(0, dp(context, 8), 0, dp(context, 2))
@@ -465,8 +464,8 @@ class NordicBytesPlugin : Plugin() {
         card.addView(ghostRatioSwitch)
 
         val freeleechSwitch = Switch(context).apply {
-            text = "Strict 100% Freeleech Filter Only"
-            setTextColor(Color.WHITE)
+            text = "100% Freeleech Only"
+            setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 12.5f
             isChecked = currentFreeleechOnly
             setPadding(0, dp(context, 6), 0, dp(context, 2))
@@ -474,21 +473,20 @@ class NordicBytesPlugin : Plugin() {
         card.addView(freeleechSwitch)
 
         val freeleechNote = TextView(context).apply {
-            text = "Stealth Ghost Proxy fetches live seedboxes locally and immediately leaves the tracker peer list with 0 B downloaded so your IP does not stay visible in the peer list and 0 peer slots remain open."
+            text = "Fetches live seedboxes locally and leaves the tracker peer list with 0 B downloaded so your IP does not remain listed."
             textSize = 10.5f
-            setTextColor(Color.parseColor("#93C5FD"))
+            setTextColor(Color.parseColor("#94A3B8"))
         }
         card.addView(freeleechNote)
         root.addView(card)
 
-        // 2B. HOW TO SIGN UP & GET YOUR API KEY GUIDE CARD
+        // 2B. ACCOUNT SETUP GUIDE
         val guideLabel = TextView(context).apply {
-            text = "HOW TO SIGN UP & GET YOUR API KEY (REQUIRED)"
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#38BDF8"))
+            text = "Account Setup"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
-            setPadding(0, dp(context, 10), 0, dp(context, 4))
+            setPadding(0, dp(context, 12), 0, dp(context, 4))
         }
         root.addView(guideLabel)
 
@@ -496,16 +494,16 @@ class NordicBytesPlugin : Plugin() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#081428"))
-                cornerRadius = dp(context, 12).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1D4ED8"))
+                setColor(Color.parseColor("#0D131F"))
+                cornerRadius = dp(context, 10).toFloat()
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
         }
 
         val guideTitle = TextView(context).apply {
-            text = "🔑 Account Key Required: How to Sign Up & Get Your Key"
+            text = "How to get a NordicBytes API Key"
             textSize = 12.5f
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F8FAFC"))
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(context, 4))
         }
@@ -513,17 +511,16 @@ class NordicBytesPlugin : Plugin() {
 
         val guideSteps = TextView(context).apply {
             text = buildString {
-                append("1. Apply at https://nordicbytes.org/application\n")
-                append("   • Public Vouching: Your application text and experience level (like \"New, I haven't used private trackers before\") are visible to all members so they can vouch for you. Just be honest and specific, and don't put your real name, home address, or personal info in there.\n")
-                append("   • Staff-Only Fields: Your email address and proof links are only seen by staff.\n")
-                append("   • Required Proofs: Add at least 2 screenshots (Screenshot URL + Profile URL) showing your tracker profile (username, ratio, upload/download). Applications without proof get rejected.\n\n")
-                append("2. Grab Your API Key (Already have an account?)\n")
-                append("   • Log in at nordicbytes.org, go to Profile -> Settings -> API Key / Security, and copy your UNIT3D API token.\n\n")
-                append("3. Add It to North\n")
-                append("   • Paste your API token into the box above and tap \"Save & Restart CloudStream\" (or search apikey:YOUR_TOKEN).")
+                append("1. Apply at nordicbytes.org/application\n")
+                append("   Application text and experience level are public for member vouching. Do not include your real name, address, or personal info.\n")
+                append("   Email and proofs are staff-only. Add at least 2 tracker proof screenshots (Screenshot URL + Profile URL) or the application is rejected.\n\n")
+                append("2. Copy your API token\n")
+                append("   Log in at nordicbytes.org, open Profile -> Settings -> API Key / Security, and copy your UNIT3D token.\n\n")
+                append("3. Save in North\n")
+                append("   Paste the token above and tap Save & Restart (or search apikey:YOUR_TOKEN).")
             }
             textSize = 10.5f
-            setTextColor(Color.parseColor("#DBEAFE"))
+            setTextColor(Color.parseColor("#CBD5E1"))
             setLineSpacing(dp(context, 2).toFloat(), 1.0f)
         }
         guideCard.addView(guideSteps)
@@ -549,16 +546,15 @@ class NordicBytesPlugin : Plugin() {
         }
 
         val applyBtn = TextView(context).apply {
-            text = "🌐 Apply (nordicbytes.org)"
+            text = "Apply on NordicBytes"
             textSize = 11f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1D4ED8"))
+                setColor(Color.parseColor("#0284C7"))
                 cornerRadius = dp(context, 8).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#38BDF8"))
             }
             setOnClickListener {
                 openExternalUrl("https://nordicbytes.org/application")
@@ -570,16 +566,16 @@ class NordicBytesPlugin : Plugin() {
         guideButtonsRow.addView(applyBtn, applyBtnParams)
 
         val loginKeyBtn = TextView(context).apply {
-            text = "🔑 Log In & Get API Key"
+            text = "Log In for API Key"
             textSize = 11f
-            setTextColor(Color.parseColor("#DBEAFE"))
+            setTextColor(Color.parseColor("#E2E8F0"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F2447"))
+                setColor(Color.parseColor("#162032"))
                 cornerRadius = dp(context, 8).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#2563EB"))
+                setStroke(dp(context, 1), Color.parseColor("#334155"))
             }
             setOnClickListener {
                 openExternalUrl("https://nordicbytes.org/login")
@@ -593,14 +589,13 @@ class NordicBytesPlugin : Plugin() {
         guideCard.addView(guideButtonsRow, guideButtonsParams)
         root.addView(guideCard)
 
-        // 3. PLAYBACK, SKIP RESUMÉ/INTRO & SUBTITLES CARD
+        // 3. PLAYBACK & SUBTITLES
         val prefLabel = TextView(context).apply {
-            text = "PLAYBACK, SKIP RESUMÉ/INTRO & SUBTITLES"
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#93C5FD"))
+            text = "Playback & Subtitles"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
-            setPadding(0, dp(context, 10), 0, dp(context, 4))
+            setPadding(0, dp(context, 12), 0, dp(context, 4))
         }
         root.addView(prefLabel)
 
@@ -608,16 +603,16 @@ class NordicBytesPlugin : Plugin() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0B1B36"))
-                cornerRadius = dp(context, 12).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1E3A8A"))
+                setColor(Color.parseColor("#0D131F"))
+                cornerRadius = dp(context, 10).toFloat()
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
         }
 
         val langTitle = TextView(context).apply {
-            text = "Preferred Audio & Subtitle Language"
+            text = "Preferred Language"
             textSize = 12.5f
-            setTextColor(Color.WHITE)
+            setTextColor(Color.parseColor("#F8FAFC"))
             typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, dp(context, 6))
         }
@@ -630,10 +625,10 @@ class NordicBytesPlugin : Plugin() {
         }
 
         val langOptions = listOf(
-            "DA" to "🇩🇰 Danish",
-            "NORDIC" to "🇩🇰🇸🇪 Nordic",
-            "EN" to "🇬🇧 English",
-            "ALL" to "🌐 All"
+            "DA" to "Danish",
+            "NORDIC" to "Nordic",
+            "EN" to "English",
+            "ALL" to "All"
         )
 
         val langBtnViews = mutableListOf<TextView>()
@@ -642,18 +637,18 @@ class NordicBytesPlugin : Plugin() {
             for ((key, btnView) in langBtnViews.zip(langOptions)) {
                 val isSel = (btnView.first == selectedLang)
                 key.background = GradientDrawable().apply {
-                    setColor(if (isSel) Color.parseColor("#1D4ED8") else Color.parseColor("#050D1D"))
+                    setColor(if (isSel) Color.parseColor("#0284C7") else Color.parseColor("#070B12"))
                     cornerRadius = dp(context, 6).toFloat()
-                    setStroke(dp(context, 1), if (isSel) Color.parseColor("#3B82F6") else Color.parseColor("#1E40AF"))
+                    setStroke(dp(context, 1), if (isSel) Color.parseColor("#0EA5E9") else Color.parseColor("#1E293B"))
                 }
-                key.setTextColor(if (isSel) Color.WHITE else Color.parseColor("#93C5FD"))
+                key.setTextColor(if (isSel) Color.WHITE else Color.parseColor("#94A3B8"))
             }
         }
 
         for ((key, labelText) in langOptions) {
             val langBtn = TextView(context).apply {
                 text = labelText
-                textSize = 10.5f
+                textSize = 11f
                 typeface = Typeface.DEFAULT_BOLD
                 gravity = Gravity.CENTER
                 setPadding(dp(context, 4), dp(context, 7), dp(context, 4), dp(context, 7))
@@ -672,8 +667,8 @@ class NordicBytesPlugin : Plugin() {
         prefCard.addView(langRow)
 
         val playNorthIntroSwitch = Switch(context).apply {
-            text = "Play 'NORTH' Studio Intro Before Content"
-            setTextColor(Color.WHITE)
+            text = "Play North studio intro before playback"
+            setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 12.5f
             isChecked = currentPlayNorthIntro
             setPadding(0, dp(context, 10), 0, dp(context, 2))
@@ -681,8 +676,8 @@ class NordicBytesPlugin : Plugin() {
         prefCard.addView(playNorthIntroSwitch)
 
         val skipIntroSwitch = Switch(context).apply {
-            text = "In-Player Skip Resumé, Skip Intro & Skip Outro UI"
-            setTextColor(Color.WHITE)
+            text = "Skip recap, intro & credits buttons"
+            setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 12.5f
             isChecked = currentSkipIntros
             setPadding(0, dp(context, 6), 0, dp(context, 2))
@@ -690,32 +685,23 @@ class NordicBytesPlugin : Plugin() {
         prefCard.addView(skipIntroSwitch)
 
         val autoSubsSwitch = Switch(context).apply {
-            text = "Auto-Load Danish, Nordic & English Subtitles"
-            setTextColor(Color.WHITE)
+            text = "Auto-load Danish, Nordic & English subtitles"
+            setTextColor(Color.parseColor("#F1F5F9"))
             textSize = 12.5f
             isChecked = currentAutoSubtitles
             setPadding(0, dp(context, 6), 0, dp(context, 2))
         }
         prefCard.addView(autoSubsSwitch)
 
-        val continuityNote = TextView(context).apply {
-            text = "✓ Seekable Timeline & Intro Engine: Plays the NORTH title intro before content, handles skip markers and subtitles automatically, and preserves full forward/backward timeline seeking."
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#93C5FD"))
-            setPadding(0, dp(context, 6), 0, 0)
-        }
-        prefCard.addView(continuityNote)
-
         root.addView(prefCard)
 
-        // 4. WORRY-FREE AUTO-SEED BRIDGE (SEEDBOX / QBITTORRENT / WEBHOOK)
+        // 4. AUTO-SEED BRIDGE
         val seedLabel = TextView(context).apply {
-            text = "WORRY-FREE 48H AUTO-SEED BRIDGE (OPTIONAL)"
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#93C5FD"))
+            text = "Auto-Seed Bridge (Optional)"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
-            setPadding(0, dp(context, 10), 0, dp(context, 4))
+            setPadding(0, dp(context, 12), 0, dp(context, 4))
         }
         root.addView(seedLabel)
 
@@ -723,16 +709,16 @@ class NordicBytesPlugin : Plugin() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0B1B36"))
-                cornerRadius = dp(context, 12).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1E3A8A"))
+                setColor(Color.parseColor("#0D131F"))
+                cornerRadius = dp(context, 10).toFloat()
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
         }
 
         val seedDesc = TextView(context).apply {
-            text = "Forward played torrents to your Seedbox / qBittorrent WebUI (or Discord/Autobrr Webhook) so they seed for 48h automatically."
+            text = "Forward played torrents to your qBittorrent WebUI or webhook so they seed automatically."
             textSize = 10.5f
-            setTextColor(Color.parseColor("#93C5FD"))
+            setTextColor(Color.parseColor("#94A3B8"))
             setPadding(0, 0, 0, dp(context, 6))
         }
         seedCard.addView(seedDesc)
@@ -742,7 +728,7 @@ class NordicBytesPlugin : Plugin() {
                 hint = hintText
                 setHintTextColor(Color.parseColor("#64748B"))
                 setText(currentVal)
-                setTextColor(Color.WHITE)
+                setTextColor(Color.parseColor("#F8FAFC"))
                 textSize = 12f
                 inputType = if (isPassword) {
                     InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
@@ -752,9 +738,9 @@ class NordicBytesPlugin : Plugin() {
                 setSingleLine(true)
                 setPadding(dp(context, 10), dp(context, 7), dp(context, 10), dp(context, 7))
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#050D1D"))
+                    setColor(Color.parseColor("#070B12"))
                     cornerRadius = dp(context, 8).toFloat()
-                    setStroke(dp(context, 1), Color.parseColor("#1E40AF"))
+                    setStroke(dp(context, 1), Color.parseColor("#334155"))
                 }
             }
         }
@@ -778,14 +764,13 @@ class NordicBytesPlugin : Plugin() {
 
         root.addView(seedCard)
 
-        // 4B. DIAGNOSTICS, DEBUG LOG & INSTANT SESSION RESET CARD
+        // 4B. DIAGNOSTICS
         val diagLabel = TextView(context).apply {
-            text = "DIAGNOSTICS & INSTANT SESSION RESET"
-            textSize = 10.5f
-            setTextColor(Color.parseColor("#93C5FD"))
+            text = "Diagnostics"
+            textSize = 11.5f
+            setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.08f
-            setPadding(0, dp(context, 10), 0, dp(context, 4))
+            setPadding(0, dp(context, 12), 0, dp(context, 4))
         }
         root.addView(diagLabel)
 
@@ -793,16 +778,16 @@ class NordicBytesPlugin : Plugin() {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0B1B36"))
-                cornerRadius = dp(context, 12).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1E3A8A"))
+                setColor(Color.parseColor("#0D131F"))
+                cornerRadius = dp(context, 10).toFloat()
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
         }
 
         val diagStatusText = TextView(context).apply {
-            text = "Last Tracker Status:\n${NordicBytesProvider.getLastTrackerDiagnosticSummary()}"
+            text = "Tracker Status:\n${NordicBytesProvider.getLastTrackerDiagnosticSummary()}"
             textSize = 10.5f
-            setTextColor(Color.parseColor("#DBEAFE"))
+            setTextColor(Color.parseColor("#CBD5E1"))
             setLineSpacing(dp(context, 2).toFloat(), 1.0f)
             setPadding(0, 0, 0, dp(context, 8))
         }
@@ -814,23 +799,23 @@ class NordicBytesPlugin : Plugin() {
         }
 
         val resetSessionsBtn = TextView(context).apply {
-            text = "⚡ Reset TorrServer"
+            text = "Reset TorrServer"
             textSize = 11f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1D4ED8"))
+                setColor(Color.parseColor("#162032"))
                 cornerRadius = dp(context, 8).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#38BDF8"))
+                setStroke(dp(context, 1), Color.parseColor("#334155"))
             }
             setOnClickListener {
                 thread(isDaemon = true) {
                     NordicBytesProvider.forceResetAllSessionsAndTorrServer()
                     Handler(Looper.getMainLooper()).post {
-                        diagStatusText.text = "Last Tracker Status:\nSessions & TorrServer cache reset cleanly."
-                        Toast.makeText(context.applicationContext, "North: Sessions & TorrServer reset!", Toast.LENGTH_SHORT).show()
+                        diagStatusText.text = "Tracker Status:\nSessions and TorrServer cache cleared."
+                        Toast.makeText(context.applicationContext, "Sessions & TorrServer reset", Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -843,27 +828,27 @@ class NordicBytesPlugin : Plugin() {
         )
 
         val copyLogBtn = TextView(context).apply {
-            text = "📋 Copy Debug Log"
+            text = "Copy Debug Log"
             textSize = 11f
-            setTextColor(Color.parseColor("#DBEAFE"))
+            setTextColor(Color.parseColor("#E2E8F0"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F2447"))
+                setColor(Color.parseColor("#162032"))
                 cornerRadius = dp(context, 8).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#2563EB"))
+                setStroke(dp(context, 1), Color.parseColor("#334155"))
             }
             setOnClickListener {
                 try {
                     val logText = buildString {
-                        append("=== North v55 Debug Log ===\n")
+                        append("=== North v56 Debug Log ===\n")
                         append(NordicBytesProvider.getLastTrackerDiagnosticSummary()).append("\n\n")
                         append(NorthDebugLogger.getRecentLines(120).joinToString("\n"))
                     }
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cm?.setPrimaryClip(ClipData.newPlainText("North Debug Log", logText))
-                    Toast.makeText(context.applicationContext, "Copied redacted debug log to clipboard!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context.applicationContext, "Debug log copied to clipboard", Toast.LENGTH_SHORT).show()
                 } catch (_: Throwable) {
                     Toast.makeText(context.applicationContext, "Could not copy debug log", Toast.LENGTH_SHORT).show()
                 }
@@ -881,23 +866,22 @@ class NordicBytesPlugin : Plugin() {
 
         var dialogInstance: AlertDialog? = null
 
-        // 5. PINNED STICKY FOOTER BUTTONS
+        // 5. FOOTER ACTIONS
         val footerContainer = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(context, 10), 0, 0)
         }
 
         val saveBtn = TextView(context).apply {
-            text = "✓  Save & Restart CloudStream"
+            text = "Save & Restart"
             textSize = 13.5f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(context, 14), dp(context, 11), dp(context, 14), dp(context, 11))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1D4ED8"))
-                cornerRadius = dp(context, 10).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#3B82F6"))
+                setColor(Color.parseColor("#0284C7"))
+                cornerRadius = dp(context, 9).toFloat()
             }
             setOnClickListener {
                 val token = input.text.toString().trim()
@@ -920,7 +904,7 @@ class NordicBytesPlugin : Plugin() {
                 NorthDebugLogger.updateUploadBaseUrl(NordicBytesProvider.proxyApiBaseUrl)
                 NordicBytesProvider.precacheNorthIntroAsync()
                 NordicBytesProvider.clearCaches()
-                Toast.makeText(context, "North settings saved! Restarting...", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Settings saved. Restarting...", Toast.LENGTH_SHORT).show()
                 try {
                     dialogInstance?.dismiss()
                 } catch (_: Exception) {
@@ -947,21 +931,21 @@ class NordicBytesPlugin : Plugin() {
 
         val clearBtn = TextView(context).apply {
             text = "Clear API Key"
-            textSize = 12.5f
+            textSize = 12f
             setTextColor(Color.parseColor("#F87171"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F2447"))
+                setColor(Color.parseColor("#0D131F"))
                 cornerRadius = dp(context, 8).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1E40AF"))
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
             setOnClickListener {
                 prefs.edit().remove("api_token").commit()
                 NordicBytesProvider.clearCaches()
                 input.setText("")
-                Toast.makeText(context, "North API Key cleared", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "API Key cleared", Toast.LENGTH_SHORT).show()
             }
         }
         val clearBtnParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -971,15 +955,15 @@ class NordicBytesPlugin : Plugin() {
 
         val cancelBtn = TextView(context).apply {
             text = "Close"
-            textSize = 12.5f
-            setTextColor(Color.parseColor("#BFDBFE"))
+            textSize = 12f
+            setTextColor(Color.parseColor("#CBD5E1"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#0F2447"))
+                setColor(Color.parseColor("#0D131F"))
                 cornerRadius = dp(context, 8).toFloat()
-                setStroke(dp(context, 1), Color.parseColor("#1E40AF"))
+                setStroke(dp(context, 1), Color.parseColor("#1E293B"))
             }
             setOnClickListener {
                 try {

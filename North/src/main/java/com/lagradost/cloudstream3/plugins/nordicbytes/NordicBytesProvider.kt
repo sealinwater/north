@@ -275,8 +275,8 @@ class NorthSkipAPI : SkipAPI() {
         // 3. Fallback to North Companion Proxy API (/api/skips) only if direct lookups returned nothing
         val proxyBase = NordicBytesProvider.proxyApiBaseUrl.trim().trimEnd('/')
         if (theIntroDbRoot == null && introDbRoot == null &&
+            proxyBase.startsWith("http", ignoreCase = true) &&
             NordicBytesProvider.isCompanionProxyAvailable() &&
-            !proxyBase.contains("ais-pre-", ignoreCase = true) &&
             (tmdbId != null || imdbId != null) &&
             (isMovieMedia || (season > 0 && epNum > 0))
         ) {
@@ -510,11 +510,10 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             "udp://open.demonii.com:1337/announce"
         )
 
-        internal const val DEFAULT_PROXY_API_URL =
-            "https://ais-pre-fs5ruodr554drkqvwa77pe-203047830676.europe-west1.run.app"
+        internal const val DEFAULT_PROXY_API_URL = ""
 
         const val CDN_INTRO_VIDEO_URL =
-            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=54"
+            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=56"
 
         // Shared bounded caches to prevent HTTP 429 rate-limiting and native/Dalvik OOM
         private val apiResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -1031,7 +1030,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         fun precacheNorthIntroAsync() {
             val targetPath = northIntroCacheFilePath.ifBlank {
                 val ctx = CommonActivity.activity?.applicationContext ?: (getContext() as? Context)?.applicationContext
-                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v54.mp4" } ?: ""
+                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v56.mp4" } ?: ""
             }
             if (targetPath.isNotBlank()) northIntroCacheFilePath = targetPath
             if (targetPath.isBlank()) return
@@ -1204,90 +1203,55 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     fun dpPx(v: Int): Int = (v * density).toInt()
 
                     val overlay = FrameLayout(act).apply {
-                        background = GradientDrawable(
-                            GradientDrawable.Orientation.TOP_BOTTOM,
-                            intArrayOf(
-                                Color.parseColor("#020814"),
-                                Color.parseColor("#06202E"),
-                                Color.parseColor("#030916")
-                            )
-                        )
+                        setBackgroundColor(Color.parseColor("#020408"))
                         isClickable = true
                         isFocusable = true
                         elevation = 999f
                         alpha = 0f
                     }
 
-                    // Nordic Aurora & Scandinavian Studio Title Card (instant render & fallback behind MP4)
+                    // Minimalist Cinema Studio Title Card (instant render & fallback behind MP4)
                     val titleStack = LinearLayout(act).apply {
                         orientation = LinearLayout.VERTICAL
                         gravity = Gravity.CENTER
-                        setPadding(dpPx(28), dpPx(22), dpPx(28), dpPx(22))
-                        background = GradientDrawable().apply {
-                            setColor(Color.parseColor("#44041326"))
-                            cornerRadius = dpPx(18).toFloat()
-                            setStroke(dpPx(1), Color.parseColor("#4D34D399"))
-                        }
-                    }
-                    val crownBadge = TextView(act).apply {
-                        text = "✦   N O R D I C B Y T E S   ✦"
-                        textSize = 11f
-                        setTextColor(Color.parseColor("#6EE7B7"))
-                        typeface = Typeface.DEFAULT_BOLD
-                        letterSpacing = 0.28f
-                        gravity = Gravity.CENTER
-                        setPadding(0, 0, 0, dpPx(6))
+                        setPadding(dpPx(32), dpPx(24), dpPx(32), dpPx(24))
                     }
                     val titleText = TextView(act).apply {
                         text = "N O R T H"
-                        textSize = 44f
-                        setTextColor(Color.WHITE)
-                        typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-                        letterSpacing = 0.34f
+                        textSize = 42f
+                        setTextColor(Color.parseColor("#F1F5F9"))
+                        typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                        letterSpacing = 0.38f
                         gravity = Gravity.CENTER
-                        setShadowLayer(22f, 0f, 0f, Color.parseColor("#34D399"))
                     }
                     val accentBar = View(act).apply {
                         background = GradientDrawable(
                             GradientDrawable.Orientation.LEFT_RIGHT,
                             intArrayOf(
-                                Color.parseColor("#0EA5E9"),
-                                Color.parseColor("#34D399"),
-                                Color.parseColor("#38BDF8")
+                                Color.TRANSPARENT,
+                                Color.parseColor("#CBD5E1"),
+                                Color.TRANSPARENT
                             )
-                        ).apply {
-                            cornerRadius = dpPx(4).toFloat()
-                        }
+                        )
                     }
                     val subText = TextView(act).apply {
-                        text = "🇩🇰  🇸🇪  🇳🇴  🇫🇮  🇮🇸   •   N O R D I C   C I N E M A"
-                        textSize = 12f
-                        setTextColor(Color.parseColor("#BAE6FD"))
-                        typeface = Typeface.DEFAULT_BOLD
-                        letterSpacing = 0.22f
+                        text = "N O R D I C   C I N E M A"
+                        textSize = 11f
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
+                        letterSpacing = 0.30f
                         gravity = Gravity.CENTER
-                        setPadding(0, dpPx(12), 0, 0)
+                        setPadding(0, dpPx(14), 0, 0)
                     }
-                    val mottoText = TextView(act).apply {
-                        text = "A U R O R A   E D I T I O N"
-                        textSize = 10f
-                        setTextColor(Color.parseColor("#6EE7B7"))
-                        typeface = Typeface.DEFAULT_BOLD
-                        letterSpacing = 0.26f
-                        gravity = Gravity.CENTER
-                        setPadding(0, dpPx(6), 0, 0)
-                    }
-                    titleStack.addView(crownBadge)
                     titleStack.addView(titleText)
                     titleStack.addView(
                         accentBar,
-                        LinearLayout.LayoutParams(dpPx(140), dpPx(3)).apply {
+                        LinearLayout.LayoutParams(dpPx(168), dpPx(1).coerceAtLeast(1)).apply {
                             gravity = Gravity.CENTER_HORIZONTAL
-                            topMargin = dpPx(10)
+                            topMargin = dpPx(12)
                         }
                     )
                     titleStack.addView(subText)
-                    titleStack.addView(mottoText)
                     overlay.addView(
                         titleStack,
                         FrameLayout.LayoutParams(
@@ -1377,15 +1341,16 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     }
 
                     val skipBtn = TextView(act).apply {
-                        text = "Skip ›"
-                        textSize = 12.5f
-                        setTextColor(Color.parseColor("#E0F2FE"))
-                        typeface = Typeface.DEFAULT_BOLD
+                        text = "Skip"
+                        textSize = 12f
+                        setTextColor(Color.parseColor("#E2E8F0"))
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        letterSpacing = 0.06f
                         setPadding(dpPx(14), dpPx(7), dpPx(14), dpPx(7))
                         background = GradientDrawable().apply {
-                            setColor(Color.parseColor("#990B1B36"))
-                            cornerRadius = dpPx(8).toFloat()
-                            setStroke(dpPx(1), Color.parseColor("#38BDF8"))
+                            setColor(Color.parseColor("#B3090E17"))
+                            cornerRadius = dpPx(6).toFloat()
+                            setStroke(dpPx(1), Color.parseColor("#334155"))
                         }
                         setOnClickListener { finishIntro() }
                     }
@@ -1434,8 +1399,8 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     }
                     mainHandler.post(holdPauseTask!!)
 
-                    // Safety deadline so content always starts cleanly (~5.85s) even if VideoView doesn't fire completion
-                    mainHandler.postDelayed({ finishIntro() }, 5_850L)
+                    // Safety deadline so content always starts cleanly (~6.45s) even if VideoView doesn't fire completion
+                    mainHandler.postDelayed({ finishIntro() }, 6_450L)
                 }
             }
             mainHandler.postDelayed(pollTask, 80L)
@@ -9992,7 +9957,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val sessionTs = System.currentTimeMillis()
                     val totalSourcesCount = sortedPayloads.size.coerceAtLeast(1)
                     val unifiedStreamUrl =
-                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=55"
+                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=56"
 
                     if (!prewarmedTopStream) {
                         prewarmedTopStream = true

@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
  */
 object NorthDebugLogger {
 
-    private const val PLUGIN_VERSION = 55
+    private const val PLUGIN_VERSION = 56
     private const val LOG_FILE_NAME = "north_debug.log"
     private const val PREV_LOG_FILE_NAME = "north_debug.prev.log"
     private const val PENDING_CRASH_FILE_NAME = "north_pending_crash.json"
@@ -79,7 +79,7 @@ object NorthDebugLogger {
     private val bearerRegex = Regex("""(?i)(Bearer\s+)([A-Za-z0-9._\-+/=]+)""")
     private val announcePasskeyRegex = Regex("""(?i)(/announce/)([0-9a-f]{16,})""")
     private val torrentPasskeyRegex = Regex("""(?i)(/torrents/download/\d+\.)([0-9a-f]{16,})""")
-    private val privateProxyRegex = Regex("""(?i)https?://[^\s"'/]*(?:ais-(?:pre|dev)-|\.run\.app)[^\s"']*""")
+    private val privateProxyRegex = Regex("""(?i)https?://[^\s"'/]*\.run\.app[^\s"']*""")
     private val ipv4Regex = Regex("""\b(?!(?:127\.0\.0\.1|0\.0\.0\.0)\b)(?:\d{1,3}\.){3}\d{1,3}\b""")
     private val ipv6Regex = Regex("""(?i)\b(?:[0-9a-f]{1,4}:){3,7}[0-9a-f]{1,4}\b""")
 

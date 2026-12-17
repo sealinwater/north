@@ -11,7 +11,7 @@ const port = Number(
   process.env.DEFAULT_APP_PORT ||
     (Number.isFinite(rawEnvPort) && rawEnvPort > 0 && rawEnvPort !== 8080 ? rawEnvPort : 3000)
 );
-const PLUGIN_VERSION = 55;
+const PLUGIN_VERSION = 56;
 
 interface CacheEntry<T> {
   expiresAt: number;
@@ -382,12 +382,20 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // 2. Branded "NORTH" Pre-Roll Intro Video API (Range-capable MP4)
+  // 2. Studio Intro Video & Hero Photography Routes (Range-capable MP4)
   if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/api/intro.mp4' || pathname === '/north_intro.mp4')) {
     const introPath = path.join(__dirname, 'public', 'north_intro.mp4');
     serveFileWithRange(req, res, introPath, 'video/mp4', {
       'Cache-Control': 'public, max-age=86400',
       'Content-Disposition': 'inline; filename="north_intro.mp4"'
+    });
+    return;
+  }
+
+  if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/north_hero.jpg') {
+    const heroPath = path.join(__dirname, 'public', 'north_hero.jpg');
+    serveFileWithRange(req, res, heroPath, 'image/jpeg', {
+      'Cache-Control': 'public, max-age=86400'
     });
     return;
   }
@@ -610,9 +618,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && pathname === '/repo.json') {
     const baseUrl = getBaseUrl(req);
     sendJson(res, 200, {
-      name: 'North (Account API Key Required)',
+      name: 'North',
       description:
-        "North • Nordic & Danish Cloudstream Extension (by sealinwater). ⚠️ ACCOUNT API KEY REQUIRED: You need a NordicBytes account and UNIT3D API key to use North. Apply at https://nordicbytes.org/application (your application text is public so members can vouch for you, so don't include your real name or personal info; your email and 2 tracker proof screenshot/profile links are only visible to staff), then copy your API key from Profile -> Settings -> API Key into North Settings.",
+        'Nordic and Danish movies and series extension for CloudStream 3 (by sealinwater). Requires a NordicBytes account and UNIT3D API key. Apply at https://nordicbytes.org/application, then copy your API token from Profile -> Settings -> API Key into North settings.',
       iconUrl: 'https://raw.githubusercontent.com/sealinwater/north/builds/icon.png',
       manifestVersion: 1,
       pluginLists: [`${baseUrl}/plugins.json`]
@@ -625,7 +633,7 @@ const server = http.createServer(async (req, res) => {
     const cs3Path = fs.existsSync(path.join(__dirname, 'North.cs3'))
       ? path.join(__dirname, 'North.cs3')
       : path.join(__dirname, 'NordicBytesPlugin.cs3');
-    let fileSize = 223000;
+    let fileSize = 326000;
     if (fs.existsSync(cs3Path)) {
       fileSize = fs.statSync(cs3Path).size;
     }
@@ -637,9 +645,9 @@ const server = http.createServer(async (req, res) => {
         version: PLUGIN_VERSION,
         name: 'North',
         internalName: 'North',
-        authors: ['North • sealinwater'],
+        authors: ['sealinwater'],
         description:
-          '⚠️ ACCOUNT API KEY REQUIRED: You need a NordicBytes (nordicbytes.org) account and API key to use North. How to get set up: 1) Apply at https://nordicbytes.org/application. Everything you write in your application text and experience level is public so members can vouch for you, so never put your real name, address, or personal info in there. Your email and at least 2 tracker proof screenshots + profile links are only shown to staff (you do need proofs or the application gets rejected). 2) Once you can log in at nordicbytes.org, go to Profile -> Settings -> API Key and copy your UNIT3D API token. 3) In Cloudstream, go to Settings -> Extensions -> North (gear icon), paste your key, and hit Save.',
+          'Nordic and Danish movies and series for CloudStream via NordicBytes. Requires a NordicBytes account and UNIT3D API key (apply at nordicbytes.org/application, then copy your token from Profile -> Settings -> API Key into North settings). Supports seekable MKV/MP4 streaming, Chromecast stereo audio, intro skipping, and Stealth Ghost Proxy.',
         iconUrl: 'https://raw.githubusercontent.com/sealinwater/north/builds/icon.png',
         fileSize: fileSize,
         apiVersion: 1
@@ -717,170 +725,256 @@ const server = http.createServer(async (req, res) => {
   const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>North • Cloudstream Repository & Proxy API (sealinwater)</title>
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <style>
-      body { font-family: 'Inter', sans-serif; background-color: #040B16; }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>North · CloudStream Extension</title>
+  <meta name="description" content="Nordic and Danish movies and series extension for CloudStream 3.">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #070A0F;
+      color: #E2E8F0;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, .font-display {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      text-wrap: balance;
+    }
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
 </head>
-<body class="bg-[#040B16] text-blue-50 min-h-screen py-10 px-4">
-    <div class="max-w-3xl mx-auto space-y-6">
-        <div class="bg-[#08152B] border border-blue-800/60 rounded-2xl p-6 sm:p-8 shadow-2xl shadow-blue-950/60">
-            <div class="flex items-center space-x-3 mb-2">
-                <span class="inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold bg-sky-500/15 text-sky-300 border border-sky-400/30">
-                    NORTH • SEALINWATER
-                </span>
-                <span class="text-xs text-blue-300/80 font-mono">Version ${PLUGIN_VERSION} (Proxy API + Intro)</span>
-            </div>
-            <h1 class="text-3xl font-extrabold text-white tracking-tight">North • Cloudstream Extension & Proxy API</h1>
-            <p class="text-blue-200/80 mt-2 text-sm sm:text-base">
-                Nordic Movies & Series extension + companion Proxy API server with the Nordic Aurora intro, seekable MKV/MP4 streaming, Chromecast stereo audio support, skip intro buttons, and Ghost Ratio protection.
-            </p>
-            <div class="mt-6 flex flex-wrap gap-3">
-                <a href="${cloudstreamProtocolUrl}" 
-                   class="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-sm transition-colors shadow-lg shadow-blue-600/30 border border-blue-400/30">
-                    Install North in Cloudstream
-                </a>
-                <a href="${cs3Url}" 
-                   class="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-[#0D2142] hover:bg-[#132D59] text-blue-100 font-medium text-sm transition-colors border border-blue-800/70">
-                    Download North (.cs3)
-                </a>
-                <a href="https://nordicbytes.org/application" target="_blank" rel="noopener noreferrer"
-                   class="inline-flex items-center justify-center px-5 py-3 rounded-xl bg-sky-600/20 hover:bg-sky-600/30 text-sky-200 font-semibold text-sm transition-colors border border-sky-500/40">
-                    Apply for NordicBytes Account
-                </a>
-            </div>
-        </div>
-
-        <div class="bg-[#08152B] border border-amber-500/40 rounded-2xl p-6 space-y-4 shadow-xl">
-            <div class="flex items-center justify-between">
-                <h2 class="text-lg font-bold text-white">⚠️ Account API Key Required: How to Sign Up &amp; Get Your Key</h2>
-                <span class="text-xs font-semibold px-2.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/30">Required</span>
-            </div>
-            <p class="text-xs sm:text-sm text-blue-100/85">
-                <b>North</b> needs an active <b>NordicBytes</b> (<code class="text-sky-300">nordicbytes.org</code>) account and your personal UNIT3D API token to work. Here is how to apply and grab your key:
-            </p>
-            <div class="space-y-3 text-xs text-blue-100/80">
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-xl p-4 space-y-1.5">
-                    <div class="font-semibold text-sky-300 text-sm">1. Apply to Join at <a href="https://nordicbytes.org/application" target="_blank" class="underline hover:text-white">https://nordicbytes.org/application</a></div>
-                    <ul class="list-disc list-inside space-y-1 text-blue-200/80">
-                        <li><b>Your Application is Public:</b> Whatever you write in your application text and your experience level (like <i>&ldquo;New, I haven't used private trackers before&rdquo;</i> or experienced) is visible to all members on the site so they can vouch for you. Just be honest and write a clear answer.</li>
-                        <li><b class="text-amber-300">No Personal Information:</b> Never put your real name, home address, or any other private personal info in your application.</li>
-                        <li><b>Where Are You From? (Anonymous):</b> Optional, shown next to your application.</li>
-                        <li><b>Email Address (Staff Only):</b> Only visible to staff.</li>
-                        <li><b>Proof (Staff Only, Required):</b> Add at least 2 screenshots (<code>Screenshot URL</code> + <code>Profile URL</code>) showing your profile on another tracker with your username, ratio, and upload/download stats. <i>You need proof or the application gets rejected.</i></li>
-                    </ul>
-                </div>
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-xl p-4 space-y-1">
-                    <div class="font-semibold text-sky-300 text-sm">2. Generate / Copy Your API Key</div>
-                    <p class="text-blue-200/80">Already have an account or once approved, <a href="https://nordicbytes.org/login" target="_blank" class="text-sky-300 underline">log in at nordicbytes.org</a>, open your <b>Profile &rarr; Settings &rarr; API Key / Security</b>, and copy your personal <b>UNIT3D API Token</b>.</p>
-                </div>
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-xl p-4 space-y-1">
-                    <div class="font-semibold text-sky-300 text-sm">3. Activate in Cloudstream</div>
-                    <p class="text-blue-200/80">In Cloudstream, go to <b>Settings &rarr; Extensions &rarr; North (⚙️ Gear Icon)</b>, paste your token into <b>North (NordicBytes) API Key</b>, and tap <b>Save &amp; Restart CloudStream</b>.</p>
-                </div>
-            </div>
-        </div>
-
-        <div class="bg-[#08152B] border border-blue-800/60 rounded-2xl p-6 space-y-3">
-            <h2 class="text-lg font-semibold text-white">North Companion Proxy API</h2>
-            <p class="text-xs text-blue-200/75">Paste this API base URL into <b>North Settings → North Proxy API URL</b> so the plugin listens on this server for pre-roll intro video, skip segments, subtitles, and torrent/stream proxying:</p>
-            <div class="relative">
-                <input id="apiBaseInput" readonly value="${baseUrl}"
-                       class="w-full bg-[#040B16] border border-blue-700/70 rounded-lg px-3 py-2 text-xs font-mono text-sky-300 pr-20 select-all focus:outline-none">
-                <button onclick="copyToClipboard('apiBaseInput', 'apiBaseBtn')" id="apiBaseBtn"
-                        class="absolute right-1 top-1 bottom-1 px-3 bg-blue-700 hover:bg-blue-600 text-xs font-semibold text-white rounded transition-colors">
-                    Copy
-                </button>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 text-xs font-mono text-blue-200/80">
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-lg px-3 py-2">GET /api/health</div>
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-lg px-3 py-2">GET /api/intro.mp4</div>
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-lg px-3 py-2">GET /api/skips</div>
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-lg px-3 py-2">GET /api/subtitles</div>
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-lg px-3 py-2">GET /api/torrent</div>
-                <div class="bg-[#040B16] border border-blue-900/70 rounded-lg px-3 py-2">GET /api/proxy</div>
-            </div>
-        </div>
-
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <div class="bg-[#08152B] border border-blue-800/60 rounded-2xl p-6 flex flex-col justify-between">
-                <div class="space-y-4">
-                    <div>
-                        <div class="flex items-center justify-between mb-2">
-                            <h2 class="text-lg font-semibold text-white">1. Short URL / Shortcode (py.md)</h2>
-                            <span class="text-xs bg-sky-500/15 text-sky-300 px-2 py-0.5 rounded font-mono border border-sky-500/30">py.md</span>
-                        </div>
-                        <p class="text-xs text-blue-200/70 mb-2">
-                            In Cloudstream, <code class="text-sky-300">py.md</code> shortcodes start with <code class="text-amber-300 font-bold">!</code> (e.g. <code class="text-sky-300">!north</code> or <code class="text-sky-300">!pwahR</code>), or paste the full URL:
-                        </p>
-                        <div class="relative mb-2">
-                            <input id="northInput" readonly value="${pyMdNorthUrl}" 
-                                   class="w-full bg-[#040B16] border border-blue-700/70 rounded-lg px-3 py-2 text-xs font-mono text-sky-300 pr-20 select-all focus:outline-none">
-                            <button onclick="copyToClipboard('northInput', 'northBtn')" id="northBtn"
-                                    class="absolute right-1 top-1 bottom-1 px-3 bg-blue-700 hover:bg-blue-600 text-xs font-semibold text-white rounded transition-colors">
-                                Copy
-                            </button>
-                        </div>
-                        <div class="relative">
-                            <input id="shortInput" readonly value="${pyMdAutoUrl}" 
-                                   class="w-full bg-[#040B16] border border-blue-800/70 rounded-lg px-3 py-2 text-xs font-mono text-blue-300 pr-20 select-all focus:outline-none">
-                            <button onclick="copyToClipboard('shortInput', 'shortBtn')" id="shortBtn"
-                                    class="absolute right-1 top-1 bottom-1 px-3 bg-[#0D2142] hover:bg-[#132D59] text-xs font-medium text-blue-100 rounded transition-colors">
-                                Copy
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="pt-3 border-t border-blue-900/60">
-                        <p class="text-xs text-blue-200/70 mb-2">
-                            Direct GitHub Repository URL (<code class="text-sky-300">sealinwater/north</code>):
-                        </p>
-                        <div class="relative">
-                            <input id="repoInput" readonly value="${githubRepoUrl}" 
-                                   class="w-full bg-[#040B16] border border-blue-800/70 rounded-lg px-3 py-2 text-xs font-mono text-blue-300 pr-20 select-all focus:outline-none">
-                            <button onclick="copyToClipboard('repoInput', 'repoBtn')" id="repoBtn"
-                                    class="absolute right-1 top-1 bottom-1 px-3 bg-[#0D2142] hover:bg-[#132D59] text-xs font-medium text-blue-100 rounded transition-colors">
-                                Copy
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-[#08152B] border border-blue-800/60 rounded-2xl p-6 flex flex-col items-center justify-center text-center">
-                <h2 class="text-lg font-semibold text-white mb-1">2. Scan QR Code</h2>
-                <p class="text-xs text-blue-200/70 mb-4">Scan using your phone camera to install <b>North</b> directly:</p>
-                <div class="bg-white p-3 rounded-xl shadow-md inline-block">
-                    <img src="${qrCodeUrl}" alt="Cloudstream QR Code" class="w-44 h-44 rounded-lg">
-                </div>
-                <span class="text-[11px] text-blue-400/70 mt-3 font-mono">sealinwater/north • v${PLUGIN_VERSION}</span>
-            </div>
-        </div>
-
-        <footer class="text-center text-xs text-blue-400/50 pt-4">
-            North • Deep Blue Cloudstream Repository & Proxy API • sealinwater/north
-        </footer>
+<body class="bg-[#070A0F] text-slate-200 min-h-screen">
+  <header class="border-b border-slate-800/80 bg-[#070A0F]/95 sticky top-0 z-30 backdrop-blur-sm">
+    <div class="max-w-6xl mx-auto px-6 h-16 flex items-center justify-between gap-8">
+      <a href="/" class="font-display text-lg font-semibold tracking-tight text-white whitespace-nowrap shrink-0">
+        North
+      </a>
+      <nav class="hidden md:flex items-center gap-7 text-sm text-slate-400">
+        <a href="#intro" class="hover:text-white transition-colors whitespace-nowrap shrink-0">Intro</a>
+        <a href="#setup" class="hover:text-white transition-colors whitespace-nowrap shrink-0">Account Setup</a>
+        <a href="#install" class="hover:text-white transition-colors whitespace-nowrap shrink-0">Install</a>
+        <a href="#endpoints" class="hover:text-white transition-colors whitespace-nowrap shrink-0">Endpoints</a>
+      </nav>
+      <div class="shrink-0">
+        <a href="${cloudstreamProtocolUrl}" class="inline-flex items-center px-4 py-2 text-xs font-medium text-white bg-sky-600 hover:bg-sky-500 rounded-md transition-colors whitespace-nowrap shrink-0">
+          Install in CloudStream
+        </a>
+      </div>
     </div>
+  </header>
 
-    <script>
-        function copyToClipboard(inputId, buttonId) {
-            const copyText = document.getElementById(inputId);
-            copyText.select();
-            copyText.setSelectionRange(0, 99999);
-            navigator.clipboard.writeText(copyText.value);
-            const btn = document.getElementById(buttonId);
-            const originalText = btn.innerText;
-            btn.innerText = 'Copied!';
-            setTimeout(() => {
-                btn.innerText = originalText;
-            }, 2000);
-        }
-    </script>
+  <main class="max-w-6xl mx-auto px-6">
+    <!-- Hero -->
+    <section class="py-14 lg:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch border-b border-slate-800/80">
+      <div class="lg:col-span-6 flex flex-col justify-center">
+        <div class="flex items-center gap-2 text-xs text-slate-400 mb-5 font-mono">
+          <span>Version ${PLUGIN_VERSION}</span>
+          <span aria-hidden="true">·</span>
+          <span>CloudStream 3</span>
+          <span aria-hidden="true">·</span>
+          <span>sealinwater/north</span>
+        </div>
+        <h1 class="text-4xl sm:text-5xl font-semibold text-white tracking-tight leading-[1.08]">
+          Nordic cinema in CloudStream.
+        </h1>
+        <p class="mt-5 text-base text-slate-300 leading-relaxed max-w-xl">
+          Direct MKV and MP4 playback from NordicBytes with full timeline seeking, Chromecast stereo AAC downmixing, intro and credits skipping, automatic subtitles, and Stealth Ghost Proxy.
+        </p>
+        <div class="mt-8 flex flex-wrap items-center gap-4">
+          <a href="${cloudstreamProtocolUrl}" class="inline-flex items-center px-5 py-2.5 text-sm font-medium text-white bg-sky-600 hover:bg-sky-500 rounded-md transition-colors whitespace-nowrap shrink-0">
+            Install in CloudStream
+          </a>
+          <a href="${cs3Url}" class="inline-flex items-center px-4 py-2.5 text-sm font-medium text-slate-200 border border-slate-700 hover:border-slate-500 hover:text-white rounded-md transition-colors whitespace-nowrap shrink-0">
+            Download North.cs3
+          </a>
+        </div>
+        <div class="mt-8 pt-6 border-t border-slate-800/80 grid grid-cols-3 gap-6 text-xs">
+          <div>
+            <div class="font-mono text-slate-100 text-sm">0 B</div>
+            <div class="text-slate-400 mt-0.5">Reported download</div>
+          </div>
+          <div>
+            <div class="font-mono text-slate-100 text-sm">MKV / MP4</div>
+            <div class="text-slate-400 mt-0.5">Seekable streaming</div>
+          </div>
+          <div>
+            <div class="font-mono text-slate-100 text-sm">48 kHz AAC</div>
+            <div class="text-slate-400 mt-0.5">Chromecast downmix</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="lg:col-span-6">
+        <div class="relative w-full h-full min-h-[280px] rounded-lg overflow-hidden border border-slate-800 bg-[#0D131F]">
+          <img src="/north_hero.jpg" alt="Scandinavian coastal screening room overlooking a midnight fjord" referrerpolicy="no-referrer" class="w-full h-full object-cover" />
+          <div class="absolute inset-0 bg-gradient-to-t from-[#070A0F]/80 via-transparent to-transparent"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Studio Intro Preview -->
+    <section id="intro" class="py-16 border-b border-slate-800/80">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div class="lg:col-span-4 space-y-3">
+          <div class="text-xs font-mono text-slate-400">Studio Ident · 6.2s</div>
+          <h2 class="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
+            Version ${PLUGIN_VERSION} opening sequence
+          </h2>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Pre-cached locally on the device so playback begins cleanly without buffering. Includes a 48 kHz stereo theatrical mix and can be toggled off anytime in North settings.
+          </p>
+        </div>
+        <div class="lg:col-span-8">
+          <div class="rounded-lg overflow-hidden border border-slate-800 bg-black">
+            <video controls playsinline preload="metadata" class="w-full aspect-video block bg-black" src="/north_intro.mp4?v=${PLUGIN_VERSION}"></video>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Account Setup -->
+    <section id="setup" class="py-16 border-b border-slate-800/80">
+      <div class="max-w-2xl mb-10">
+        <div class="text-xs font-mono text-slate-400 mb-2">Requirement</div>
+        <h2 class="text-2xl sm:text-3xl font-semibold text-white tracking-tight">
+          NordicBytes account and API key
+        </h2>
+        <p class="mt-3 text-sm text-slate-400 leading-relaxed">
+          North queries the private <code class="text-slate-200">nordicbytes.org</code> UNIT3D API. You need an approved account and your personal API token before browsing or streaming.
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+        <div class="border-t border-slate-800 pt-5 space-y-2.5">
+          <div class="text-xs font-mono text-slate-400">01</div>
+          <h3 class="text-base font-semibold text-white">Apply on NordicBytes</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Submit an application at <a href="https://nordicbytes.org/application" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline underline-offset-2">nordicbytes.org/application</a>. Application text is public for member vouching, so never include your real name or personal details. Attach at least 2 tracker proof screenshots (staff only).
+          </p>
+        </div>
+        <div class="border-t border-slate-800 pt-5 space-y-2.5">
+          <div class="text-xs font-mono text-slate-400">02</div>
+          <h3 class="text-base font-semibold text-white">Copy your API token</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Once approved, sign in at <a href="https://nordicbytes.org/login" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline underline-offset-2">nordicbytes.org/login</a>, open <strong>Profile &rarr; Settings &rarr; API Key</strong>, and copy your UNIT3D token.
+          </p>
+        </div>
+        <div class="border-t border-slate-800 pt-5 space-y-2.5">
+          <div class="text-xs font-mono text-slate-400">03</div>
+          <h3 class="text-base font-semibold text-white">Save in CloudStream</h3>
+          <p class="text-sm text-slate-400 leading-relaxed">
+            Open <strong>Settings &rarr; Extensions &rarr; North</strong>, paste your token into <strong>NordicBytes API Key</strong>, and tap <strong>Save &amp; Restart</strong>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Install & Repository Links -->
+    <section id="install" class="py-16 border-b border-slate-800/80">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+        <div class="lg:col-span-8 space-y-6">
+          <div>
+            <div class="text-xs font-mono text-slate-400 mb-2">Repository</div>
+            <h2 class="text-2xl font-semibold text-white tracking-tight">Install in CloudStream</h2>
+            <p class="text-sm text-slate-400 mt-2">
+              Enter shortcode <code class="text-slate-200">!north</code> or <code class="text-slate-200">!pwahR</code> in CloudStream Extensions, or copy a repository URL below.
+            </p>
+          </div>
+
+          <div class="space-y-4">
+            <div>
+              <label for="northInput" class="block text-xs text-slate-400 mb-1.5">Short URL (py.md)</label>
+              <div class="flex gap-2">
+                <input id="northInput" readonly value="${pyMdNorthUrl}" class="flex-1 bg-[#0D131F] border border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500">
+                <button type="button" onclick="copyToClipboard('northInput', 'northBtn')" id="northBtn" class="px-4 py-2 text-xs font-medium text-white bg-slate-800 hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0">
+                  Copy
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label for="shortInput" class="block text-xs text-slate-400 mb-1.5">Mirror Short URL</label>
+              <div class="flex gap-2">
+                <input id="shortInput" readonly value="${pyMdAutoUrl}" class="flex-1 bg-[#0D131F] border border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500">
+                <button type="button" onclick="copyToClipboard('shortInput', 'shortBtn')" id="shortBtn" class="px-4 py-2 text-xs font-medium text-white bg-slate-800 hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0">
+                  Copy
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label for="repoInput" class="block text-xs text-slate-400 mb-1.5">Direct GitHub Manifest</label>
+              <div class="flex gap-2">
+                <input id="repoInput" readonly value="${githubRepoUrl}" class="flex-1 bg-[#0D131F] border border-slate-800 rounded-md px-3 py-2 text-xs font-mono text-slate-200 focus:outline-none focus:border-sky-500">
+                <button type="button" onclick="copyToClipboard('repoInput', 'repoBtn')" id="repoBtn" class="px-4 py-2 text-xs font-medium text-white bg-slate-800 hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0">
+                  Copy
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4 bg-[#0D131F] border border-slate-800 rounded-lg p-6 flex flex-col items-center text-center">
+          <div class="text-sm font-medium text-white mb-1">Scan to install</div>
+          <p class="text-xs text-slate-400 mb-5">Open directly with CloudStream on Android</p>
+          <div class="bg-white p-3 rounded-md">
+            <img src="${qrCodeUrl}" alt="CloudStream repository QR code" referrerpolicy="no-referrer" class="w-40 h-40 block">
+          </div>
+          <div class="mt-4 text-xs font-mono text-slate-500">sealinwater/north · v${PLUGIN_VERSION}</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Companion Endpoints -->
+    <section id="endpoints" class="py-14">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
+        <div>
+          <div class="text-xs font-mono text-slate-400 mb-1">Server</div>
+          <h2 class="text-xl font-semibold text-white tracking-tight">HTTP Endpoints</h2>
+        </div>
+        <div class="text-xs font-mono text-slate-400 truncate max-w-md">${baseUrl}</div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs font-mono text-slate-300">
+        <div class="bg-[#0D131F] border border-slate-800 rounded-md px-3.5 py-2.5">GET /repo.json</div>
+        <div class="bg-[#0D131F] border border-slate-800 rounded-md px-3.5 py-2.5">GET /plugins.json</div>
+        <div class="bg-[#0D131F] border border-slate-800 rounded-md px-3.5 py-2.5">GET /North.cs3</div>
+        <div class="bg-[#0D131F] border border-slate-800 rounded-md px-3.5 py-2.5">GET /api/intro.mp4</div>
+        <div class="bg-[#0D131F] border border-slate-800 rounded-md px-3.5 py-2.5">GET /api/skips</div>
+        <div class="bg-[#0D131F] border border-slate-800 rounded-md px-3.5 py-2.5">GET /api/subtitles</div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="border-t border-slate-800/80 py-8 mt-4">
+    <div class="max-w-6xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
+      <div>North · sealinwater</div>
+      <div class="flex items-center gap-6">
+        <a href="https://github.com/sealinwater/north" target="_blank" rel="noopener noreferrer" class="hover:text-slate-300 transition-colors">GitHub</a>
+        <a href="https://nordicbytes.org/application" target="_blank" rel="noopener noreferrer" class="hover:text-slate-300 transition-colors">NordicBytes</a>
+        <a href="${cs3Url}" class="hover:text-slate-300 transition-colors">North.cs3</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    function copyToClipboard(inputId, buttonId) {
+      const el = document.getElementById(inputId);
+      el.select();
+      el.setSelectionRange(0, 99999);
+      navigator.clipboard.writeText(el.value);
+      const btn = document.getElementById(buttonId);
+      const prev = btn.innerText;
+      btn.innerText = 'Copied';
+      setTimeout(() => { btn.innerText = prev; }, 1800);
+    }
+  </script>
 </body>
 </html>`;
 
