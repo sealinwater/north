@@ -513,7 +513,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         internal const val DEFAULT_PROXY_API_URL = ""
 
         const val CDN_INTRO_VIDEO_URL =
-            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=56b"
+            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=57"
 
         // Shared bounded caches to prevent HTTP 429 rate-limiting and native/Dalvik OOM
         private val apiResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -1030,7 +1030,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         fun precacheNorthIntroAsync() {
             val targetPath = northIntroCacheFilePath.ifBlank {
                 val ctx = CommonActivity.activity?.applicationContext ?: (getContext() as? Context)?.applicationContext
-                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v56b.mp4" } ?: ""
+                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v57.mp4" } ?: ""
             }
             if (targetPath.isNotBlank()) northIntroCacheFilePath = targetPath
             if (targetPath.isBlank()) return
@@ -2487,8 +2487,54 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             val externalPeers: Int,
             val selfIpPeers: Int,
             val distinctIpv4s: Set<String> = emptySet(),
-            val compactPeersRaw: ByteArray? = null
+            val compactPeersRaw: ByteArray? = null,
+            val externalIpv4Peers: Int = 0,
+            val externalIpv6Peers: Int = 0,
+            val compactPeers6Raw: ByteArray? = null
         )
+
+        private fun enableTorrServerIpv6IfNeeded(torrServerBase: String) {
+            if (!torrServerBase.startsWith("http")) return
+            try {
+                val getConn = (URL("$torrServerBase/settings").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 2000
+                    readTimeout = 2000
+                }
+                OutputStreamWriter(getConn.outputStream, Charsets.UTF_8).use {
+                    it.write("""{"action":"get"}""")
+                }
+                if (getConn.responseCode !in 200..299) {
+                    getConn.disconnect()
+                    return
+                }
+                val currentText = getConn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                getConn.disconnect()
+                val root = JSONObject(currentText)
+                val sets = root.optJSONObject("sets") ?: root
+                val ipv6Key = sets.keys().asSequence().firstOrNull { it.equals("enableIPv6", ignoreCase = true) } ?: "enableIPv6"
+                if (sets.optBoolean(ipv6Key, false)) return
+                sets.put(ipv6Key, true)
+                val setConn = (URL("$torrServerBase/settings").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    connectTimeout = 2500
+                    readTimeout = 2500
+                }
+                OutputStreamWriter(setConn.outputStream, Charsets.UTF_8).use {
+                    it.write(JSONObject().apply {
+                        put("action", "set")
+                        put("sets", sets)
+                    }.toString())
+                }
+                setConn.responseCode
+                setConn.disconnect()
+            } catch (_: Throwable) {
+            }
+        }
 
         private fun urlEncodedBytesToHex(encoded: String): String {
             if (encoded.isBlank()) return ""
@@ -2568,9 +2614,12 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
 
             var total = 0
             var external = 0
+            var externalV4 = 0
+            var externalV6 = 0
             var selfMatches = 0
             val ipv4Set = LinkedHashSet<String>()
             var compactRaw: ByteArray? = null
+            var compact6Raw: ByteArray? = null
 
             val peersKey = "5:peers".toByteArray(Charsets.US_ASCII)
             val peersIdx = indexOfBytes(bytes, peersKey)
@@ -2588,7 +2637,12 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                                     val ipStr = ascii.substring(valStart, valStart + len)
                                     ipv4Set.add(ipStr)
                                     total++
-                                    if (!selfIpv4.isNullOrBlank() && ipStr == selfIpv4) selfMatches++ else external++
+                                    if (!selfIpv4.isNullOrBlank() && ipStr == selfIpv4) {
+                                        selfMatches++
+                                    } else {
+                                        external++
+                                        externalV4++
+                                    }
                                 }
                             }
                         }
@@ -2601,14 +2655,25 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                         if (pos < bytes.size && bytes[pos] == ':'.code.toByte()) {
                             pos++
                             if (len >= 6 && pos + len <= bytes.size) {
-                                compactRaw = bytes.copyOfRange(pos, pos + len)
+                                val filteredOut = ByteArrayOutputStream(len)
                                 val count = len / 6
                                 for (p in 0 until count) {
                                     val off = pos + p * 6
                                     val ipStr = "${bytes[off].toInt() and 0xFF}.${bytes[off + 1].toInt() and 0xFF}.${bytes[off + 2].toInt() and 0xFF}.${bytes[off + 3].toInt() and 0xFF}"
                                     ipv4Set.add(ipStr)
                                     total++
-                                    if (!selfIpv4.isNullOrBlank() && ipStr == selfIpv4) selfMatches++ else external++
+                                    if (!selfIpv4.isNullOrBlank() && ipStr == selfIpv4) {
+                                        selfMatches++
+                                    } else {
+                                        external++
+                                        externalV4++
+                                        filteredOut.write(bytes, off, 6)
+                                    }
+                                }
+                                compactRaw = if (filteredOut.size() >= 6) {
+                                    filteredOut.toByteArray()
+                                } else {
+                                    bytes.copyOfRange(pos, pos + len)
                                 }
                             }
                         }
@@ -2627,9 +2692,12 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                         pos++
                     }
                     if (pos < bytes.size && bytes[pos] == ':'.code.toByte() && len >= 18 && pos + 1 + len <= bytes.size) {
+                        val dataStart = pos + 1
+                        compact6Raw = bytes.copyOfRange(dataStart, dataStart + len)
                         val count6 = len / 18
                         total += count6
                         external += count6
+                        externalV6 += count6
                     }
                 }
             }
@@ -2641,15 +2709,28 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 externalPeers = external,
                 selfIpPeers = selfMatches,
                 distinctIpv4s = ipv4Set,
-                compactPeersRaw = compactRaw
+                compactPeersRaw = compactRaw,
+                externalIpv4Peers = externalV4,
+                externalIpv6Peers = externalV6,
+                compactPeers6Raw = compact6Raw
             )
         }
 
-        private fun buildShortIntervalCompactPeersBencode(compactPeers: ByteArray, intervalSec: Int = 20): ByteArray {
-            val prefix = "d8:intervali${intervalSec}e12:min intervali${intervalSec}e5:peers${compactPeers.size}:".toByteArray(Charsets.US_ASCII)
-            val out = ByteArrayOutputStream(prefix.size + compactPeers.size + 1)
+        private fun buildShortIntervalCompactPeersBencode(
+            compactPeers: ByteArray?,
+            intervalSec: Int = 20,
+            compactPeers6: ByteArray? = null
+        ): ByteArray {
+            val v4 = compactPeers ?: ByteArray(0)
+            val v6 = compactPeers6 ?: ByteArray(0)
+            val prefix = "d8:intervali${intervalSec}e12:min intervali${intervalSec}e5:peers${v4.size}:".toByteArray(Charsets.US_ASCII)
+            val out = ByteArrayOutputStream(prefix.size + v4.size + v6.size + 32)
             out.write(prefix)
-            out.write(compactPeers)
+            if (v4.isNotEmpty()) out.write(v4)
+            if (v6.size >= 18) {
+                out.write("6:peers6${v6.size}:".toByteArray(Charsets.US_ASCII))
+                out.write(v6)
+            }
             out.write('e'.code)
             return out.toByteArray()
         }
@@ -2715,13 +2796,19 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             }
         }
 
-        private fun persistCompactPeersForHash(hashHex: String, compactPeers: ByteArray?) {
-            if (hashHex.isBlank() || compactPeers == null || compactPeers.size < 6) return
+        private fun persistCompactPeersForHash(hashHex: String, compactPeers: ByteArray?, compactPeers6: ByteArray? = null) {
+            val hasV4 = compactPeers != null && compactPeers.size >= 6
+            val hasV6 = compactPeers6 != null && compactPeers6.size >= 18
+            if (hashHex.isBlank() || (!hasV4 && !hasV6)) return
             try {
                 val prefs = getGhostSessionPrefs() ?: return
-                val b64 = android.util.Base64.encodeToString(compactPeers, android.util.Base64.NO_WRAP)
                 val obj = JSONObject().apply {
-                    put("compactB64", b64)
+                    if (hasV4) {
+                        put("compactB64", android.util.Base64.encodeToString(compactPeers, android.util.Base64.NO_WRAP))
+                    }
+                    if (hasV6) {
+                        put("compact6B64", android.util.Base64.encodeToString(compactPeers6, android.util.Base64.NO_WRAP))
+                    }
                     put("updatedAt", System.currentTimeMillis())
                 }
                 prefs.edit().putString("peers_$hashHex", obj.toString()).apply()
@@ -2729,7 +2816,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             }
         }
 
-        private fun loadPersistedCompactPeersWithAge(hashHex: String): Pair<ByteArray, Long>? {
+        private fun loadPersistedCompactPeersWithAge(hashHex: String): Triple<ByteArray, ByteArray, Long>? {
             if (hashHex.isBlank()) return null
             return try {
                 val raw = getGhostSessionPrefs()?.getString("peers_$hashHex", null) ?: return null
@@ -2738,16 +2825,17 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 val ageMs = (System.currentTimeMillis() - updatedAt).coerceAtLeast(0L)
                 if (ageMs > 24 * 3_600_000L) return null
                 val b64 = obj.optString("compactB64", "")
-                if (b64.isBlank()) return null
-                val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                if (bytes.size >= 6) Pair(bytes, ageMs) else null
+                val b64v6 = obj.optString("compact6B64", "")
+                val v4 = if (b64.isNotBlank()) android.util.Base64.decode(b64, android.util.Base64.DEFAULT) else ByteArray(0)
+                val v6 = if (b64v6.isNotBlank()) android.util.Base64.decode(b64v6, android.util.Base64.DEFAULT) else ByteArray(0)
+                if (v4.size >= 6 || v6.size >= 18) Triple(v4, v6, ageMs) else null
             } catch (_: Throwable) {
                 null
             }
         }
 
-        private fun loadPersistedCompactPeersForHash(hashHex: String): ByteArray? {
-            return loadPersistedCompactPeersWithAge(hashHex)?.first
+        private fun loadPersistedCompactPeersForHash(hashHex: String): Pair<ByteArray, ByteArray>? {
+            return loadPersistedCompactPeersWithAge(hashHex)?.let { Pair(it.first, it.second) }
         }
 
         /**
@@ -2851,7 +2939,11 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val created = GhostSessionState(
                         startTimeMs = System.currentTimeMillis(),
                         cumulativeUploadedBytes = savedUpload,
-                        lastPeersResponse = if (savedCompact != null) buildShortIntervalCompactPeersBencode(savedCompact, intervalSec = 25) else ByteArray(0),
+                        lastPeersResponse = if (savedCompact != null) {
+                            buildShortIntervalCompactPeersBencode(savedCompact.first, intervalSec = 25, compactPeers6 = savedCompact.second)
+                        } else {
+                            ByteArray(0)
+                        },
                         peerId = savedPeerId,
                         peerKey = savedPeerKey,
                         peerPort = savedPort,
@@ -2949,7 +3041,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                         session.lastPeersResponse.isNotEmpty() && isValidTrackerPeersResponse(session.lastPeersResponse, effectiveSelfIpv4) ->
                             session.lastPeersResponse
                         persistedWithAge != null ->
-                            buildShortIntervalCompactPeersBencode(persistedWithAge.first, intervalSec = 45)
+                            buildShortIntervalCompactPeersBencode(persistedWithAge.first, intervalSec = 45, compactPeers6 = persistedWithAge.second)
                         else -> null
                     }
                     if (existingReply != null) {
@@ -2966,9 +3058,23 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
 
                 // 2. STEALTH CACHE (RAM <15 min):
                 // While live seedbox peers are fresh in RAM, serve them directly without re-appearing on NordicBytes!
-                val cacheIsFresh = session.lastPeersResponse.isNotEmpty() &&
+                // Exception: if a low-seeder swarm (<= 2 peers) has 0 active connections after 35s, bypass cache to
+                // re-query NordicBytes for newly arrived seeders instead of recycling a single unreachable peer.
+                val cachedRamInsp = if (session.lastPeersResponse.isNotEmpty()) {
+                    inspectTrackerPeersResponse(session.lastPeersResponse, effectiveSelfIpv4)
+                } else {
+                    null
+                }
+                val lowPeerStalled = cachedRamInsp != null &&
+                    cachedRamInsp.externalPeers in 1..2 &&
+                    activeConnCount == 0 &&
+                    session.lastAnnounceMs > 0L &&
+                    (now - session.lastAnnounceMs) >= 35_000L
+                val cacheIsFresh = cachedRamInsp != null &&
+                    !cachedRamInsp.hasFailureReason &&
+                    cachedRamInsp.externalPeers > 0 &&
                     (now - session.lastAnnounceMs) < 900_000L &&
-                    isValidTrackerPeersResponse(session.lastPeersResponse, effectiveSelfIpv4)
+                    !lowPeerStalled
 
                 if (cacheIsFresh) {
                     session.lastUpstreamAttemptMs = now
@@ -2977,20 +3083,27 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 }
 
                 // 3. FRESH DISK SEEDBOX JOIN (<20 min after restart/episode switch):
-                // If we already fetched live seedboxes for this torrent within the last 20 minutes and have not
-                // stalled at 0 peers, join those peers directly without opening a new tracker session!
+                // Always verify disk peers are external (not self-IP) and skip recycling a 1-2 peer dead cache after 35s!
                 val priorZeroTimeouts = zeroPeerTimeoutCount[infoHashHex] ?: 0
-                if (persistedWithAge != null && persistedWithAge.second < 1_200_000L && priorZeroTimeouts == 0) {
-                    val rebuilt = buildShortIntervalCompactPeersBencode(persistedWithAge.first, intervalSec = 45)
-                    session.lastPeersResponse = rebuilt
-                    session.lastAnnounceMs = now
-                    session.lastUpstreamAttemptMs = now
-                    session.lastUpstreamReplyBytes = rebuilt
-                    NorthDebugLogger.logTrackerEvent(
-                        infoHashHex,
-                        "Joined ${persistedWithAge.first.size / 6} recently cached seedbox peer(s) directly (no new tracker session)"
+                if (persistedWithAge != null && persistedWithAge.third < 1_200_000L && priorZeroTimeouts == 0) {
+                    val rebuilt = buildShortIntervalCompactPeersBencode(
+                        persistedWithAge.first,
+                        intervalSec = 45,
+                        compactPeers6 = persistedWithAge.second
                     )
-                    return@synchronized rebuilt
+                    val diskInsp = inspectTrackerPeersResponse(rebuilt, effectiveSelfIpv4)
+                    val diskLowPeerStalled = diskInsp.externalPeers in 1..2 && persistedWithAge.third >= 35_000L && activeConnCount == 0
+                    if (!diskInsp.hasFailureReason && diskInsp.externalPeers > 0 && !diskLowPeerStalled) {
+                        session.lastPeersResponse = rebuilt
+                        session.lastAnnounceMs = now
+                        session.lastUpstreamAttemptMs = now
+                        session.lastUpstreamReplyBytes = rebuilt
+                        NorthDebugLogger.logTrackerEvent(
+                            infoHashHex,
+                            "Joined ${diskInsp.externalPeers} recently cached seedbox peer(s) directly (no new tracker session)"
+                        )
+                        return@synchronized rebuilt
+                    }
                 }
 
                 // TRUE PEER REUSE:
@@ -3158,9 +3271,10 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
 
                 if (infoHashHex.isNotBlank()) {
                     val modeTag = if (reusingExistingPeer) "reused peer" else "opened peer"
+                    val v6Tag = if (inspection.externalIpv6Peers > 0) ", ${inspection.externalIpv4Peers} v4/${inspection.externalIpv6Peers} v6" else ""
                     val diagStr = when {
                         inspection.hasFailureReason -> "tracker: ${inspection.failureReason.take(90)}"
-                        validExternalPeersFound -> "${inspection.externalPeers} seeders ($modeTag, port=$sessionPort)"
+                        validExternalPeersFound -> "${inspection.externalPeers} seeders ($modeTag$v6Tag, port=$sessionPort)"
                         inspection.selfIpPeers > 0 -> "only own IP (${inspection.selfIpPeers})"
                         else -> "0 peers from tracker"
                     }
@@ -3169,6 +3283,13 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     if (isFatalTrackerRejection) {
                         deadSwarmHashes[infoHashHex] = now
                         noExternalPeersHashes[infoHashHex] = now
+                    }
+                }
+
+                // If the only reachable peers returned by NordicBytes are IPv6 (`peers6`), enable IPv6 in TorrServer!
+                if (validExternalPeersFound && inspection.externalIpv6Peers > 0 && inspection.externalIpv4Peers == 0) {
+                    thread(isDaemon = true, name = "North-EnableIPv6") {
+                        enableTorrServerIpv6IfNeeded(resolveRunningTorrServerUrl())
                     }
                 }
 
@@ -3181,16 +3302,25 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     }
                     session.lastPeersResponse = rawTrackerResp
                     session.lastAnnounceMs = now
-                    persistCompactPeersForHash(infoHashHex, inspection.compactPeersRaw)
+                    persistCompactPeersForHash(infoHashHex, inspection.compactPeersRaw, inspection.compactPeers6Raw)
                     rawTrackerResp
                 } else if (session.lastPeersResponse.isNotEmpty() && isValidTrackerPeersResponse(session.lastPeersResponse, effectiveSelfIpv4)) {
                     NorthDebugLogger.logTrackerEvent(infoHashHex, "Reusing RAM cached seedbox peers after tracker error/empty reply")
                     session.lastPeersResponse
                 } else if (persistedCompactFallback != null) {
-                    NorthDebugLogger.logTrackerEvent(infoHashHex, "Reusing disk-persisted seedbox peers (${persistedCompactFallback.size / 6} peers) after tracker rejection")
-                    val rebuilt = buildShortIntervalCompactPeersBencode(persistedCompactFallback, intervalSec = 25)
-                    session.lastPeersResponse = rebuilt
-                    rebuilt
+                    val rebuilt = buildShortIntervalCompactPeersBencode(
+                        persistedCompactFallback.first,
+                        intervalSec = 25,
+                        compactPeers6 = persistedCompactFallback.second
+                    )
+                    val fbInsp = inspectTrackerPeersResponse(rebuilt, effectiveSelfIpv4)
+                    if (!fbInsp.hasFailureReason && fbInsp.externalPeers > 0) {
+                        NorthDebugLogger.logTrackerEvent(infoHashHex, "Reusing disk-persisted seedbox peers (${fbInsp.externalPeers} peers) after tracker rejection")
+                        session.lastPeersResponse = rebuilt
+                        rebuilt
+                    } else {
+                        emptyPeersBencode
+                    }
                 } else {
                     if (infoHashHex.isNotBlank()) {
                         noExternalPeersHashes[infoHashHex] = now
@@ -3221,18 +3351,26 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 session.lastUpstreamReplyBytes = peerBytes
 
                 // STEALTH PEER-LIST HIDING:
-                // Now that we have the live seedbox IP:port list cached in RAM & disk and returned to TorrServer,
-                // immediately leave the tracker peer list with `uploaded=0&downloaded=0&left=<size>&event=stopped`
-                // (~1.2s later) so:
-                // 1. Your IP is removed from NordicBytes' active peer list & Clients list right away.
-                // 2. 0 of 3 peer slots stay open (impossible to hit "You already have 3 peers" again).
-                // 3. 0 B download and left > 0 (not a snatch -> zero Hit-and-Run warnings).
-                // 4. TorrServer streams at full speed directly from the fetched seedboxes!
+                // Leave the tracker peer list with `uploaded=0&downloaded=0&left=<size>&event=stopped` so IP stays
+                // hidden and 0 peer slots stay open. For rare 1-3 seeder swarms, wait up to 7.5s (leaving immediately
+                // once a peer connects) so slow/firewalled handshakes finish cleanly before closing the announce.
                 if (validExternalPeersFound) {
+                    val extCountForWait = inspection.externalPeers
                     session.promotedToSeeder = true
                     thread(isDaemon = true, name = "North-StealthLeave") {
                         try {
-                            Thread.sleep(1_200L)
+                            if (extCountForWait >= 4) {
+                                Thread.sleep(1_200L)
+                            } else {
+                                var waited = 0L
+                                Thread.sleep(1_200L)
+                                waited += 1_200L
+                                while (waited < 7_500L) {
+                                    if (getActiveTorrServerPeerCount(infoHashHex) > 0) break
+                                    Thread.sleep(500L)
+                                    waited += 500L
+                                }
+                            }
                             synchronized(hashLock) {
                                 if (session.peerId != sessionPeerId || !session.isPeerOpenOnTracker) return@synchronized
                                 val stealthStopQuery = (
@@ -3437,20 +3575,18 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             if (activePeers > 0 || connectedSeeders > 0 || dlSpeed > 0.0) return true
 
             // Protect freshly added torrents (e.g. prewarmed in loadLinks() right before ExoPlayer's
-            // first Range requests) so we never kill a torrent while its initial tracker announce and
-            // first peer handshakes are still completing.
+            // first Range requests) for 12s while initial tracker announce & handshakes complete.
             val hashLower = hash.trim().lowercase(Locale.ROOT)
             val addedAt = if (hashLower.isNotBlank()) (torrentAddedTimestampMs[hashLower] ?: 0L) else 0L
-            if (addedAt > 0L && (System.currentTimeMillis() - addedAt) < 25_000L) {
+            if (addedAt > 0L && (System.currentTimeMillis() - addedAt) < 12_000L) {
                 return true
             }
 
-            // Past the 25s warmup window (or loaded from an earlier app session with no addedAt record):
-            // if we have been idle >=15s with zero connected peers and zero download speed, force a clean
-            // rem + re-add to open fresh sockets and trigger an immediate `event=started` tracker announce.
+            // Past the 12s warmup window: if 0 active peers, 0 connected seeders, 0 download speed,
+            // and 0 preloaded bytes, force a clean rem + re-add instead of recycling a stuck swarm!
+            if (preloaded > 0L) return true
             if (idleBeforeCallMs >= 15_000L) return false
-
-            return pendingPeers > 0 || statCode == 2 || preloaded > 0L
+            return statCode == 2 && pendingPeers > 0
         }
 
         private fun queryTorrServerStatus(baseUrl: String, hash: String): JSONObject? {
@@ -9957,7 +10093,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val sessionTs = System.currentTimeMillis()
                     val totalSourcesCount = sortedPayloads.size.coerceAtLeast(1)
                     val unifiedStreamUrl =
-                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=56"
+                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=57"
 
                     if (!prewarmedTopStream) {
                         prewarmedTopStream = true
@@ -10369,8 +10505,65 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val trackedRespCt = response.header("Content-Type").orEmpty().ifBlank { "none" }
                     val trackedRespLen = response.header("Content-Length").orEmpty().ifBlank { "-1" }
                     val trackedBody = object : okhttp3.ResponseBody() {
-                        private var deliveredAnyByte = false
+                        @Volatile private var deliveredAnyByte = false
+                        @Volatile private var bodyClosed = false
+                        @Volatile private var watchdogAborted = false
                         private var loggedFirstMagic = false
+
+                        init {
+                            if (trackedIsStartRange && trackedActiveHash.isNotBlank()) {
+                                thread(isDaemon = true, name = "North-StreamWatch") {
+                                    try {
+                                        for (elapsedSec in listOf(6, 12)) {
+                                            Thread.sleep(6_000L)
+                                            if (deliveredAnyByte || bodyClosed) return@thread
+                                            val base = resolveRunningTorrServerUrl()
+                                            val st = queryTorrServerStatus(base, trackedActiveHash)
+                                            val statCode = st?.optInt("stat", -1) ?: -1
+                                            val actP = st?.optInt("active_peers", 0) ?: 0
+                                            val connS = st?.optInt("connected_seeders", 0) ?: 0
+                                            val pendP = st?.optInt("pending_peers", 0) ?: 0
+                                            val halfP = st?.optInt("half_open_peers", 0) ?: 0
+                                            val totP = st?.optInt("total_peers", 0) ?: 0
+                                            val dl = st?.optDouble("download_speed", 0.0) ?: 0.0
+                                            val pre = st?.optLong("preloaded_bytes", 0L) ?: 0L
+                                            val useful = st?.optLong("bytes_read_useful_data", 0L) ?: 0L
+                                            NorthDebugLogger.log(
+                                                "INFO",
+                                                "STREAM_WAIT",
+                                                "[${trackedHashLower.take(10)}] 0 bytes after ${elapsedSec}s: stat=$statCode, active=$actP, seeders=$connS, pending=$pendP, halfOpen=$halfP, total=$totP, dl=${dl.toLong()}B/s, preload=${pre}B, srcs=$totalSourcesCount"
+                                            )
+                                            val zeroProgress = actP == 0 && connS == 0 && dl <= 0.0 && pre == 0L && useful == 0L
+                                            if (!trackedIsSingleSource && zeroProgress && ((elapsedSec == 6 && totP == 0 && pendP == 0) || elapsedSec == 12)) {
+                                                val diag = lastTrackerDiagByHash[trackedHashLower].orEmpty().ifBlank { "0 connected peers" }
+                                                deadSwarmHashes[trackedHashLower] = System.currentTimeMillis()
+                                                removeTorrServerHashSync(base, trackedActiveHash)
+                                                showDeadSwarmToastThrottled(
+                                                    trackedHashLower,
+                                                    "North: Seeder unreachable ($diag), trying next source...",
+                                                    postFollowUp = false
+                                                )
+                                                watchdogAborted = true
+                                                try {
+                                                    rawBody.close()
+                                                } catch (_: Throwable) {
+                                                }
+                                                return@thread
+                                            } else if (trackedIsSingleSource && elapsedSec == 12 && zeroProgress) {
+                                                val diag = lastTrackerDiagByHash[trackedHashLower].orEmpty().ifBlank { "0 connected peers" }
+                                                showDeadSwarmToastThrottled(
+                                                    trackedHashLower,
+                                                    "North: Seeder slow or unreachable (0/$totP peers connected, $diag)...",
+                                                    postFollowUp = false
+                                                )
+                                            }
+                                        }
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+                            }
+                        }
+
                         private val wrappedSource: okio.BufferedSource = object : okio.ForwardingSource(rawBody.source()) {
                             override fun read(sink: okio.Buffer, byteCount: Long): Long {
                                 return try {
@@ -10412,6 +10605,9 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                                     }
                                     n
                                 } catch (bodyErr: java.io.IOException) {
+                                    if (watchdogAborted) {
+                                        throw java.io.IOException("Unreachable seeder on torrent $trackedHashLower")
+                                    }
                                     if (isClientCancellation(bodyErr)) {
                                         throw bodyErr
                                     }
@@ -10436,10 +10632,8 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                                             torrentAddedTimestampMs.remove(trackedHashLower)
                                             clearCachedStateForHash(trackedActiveHash)
                                             removeTorrServerHashSync(base, trackedActiveHash)
-                                            if (trackerHadNoExt || prevCount >= 1) {
-                                                // Either tracker already returned 0 external peers/error, OR we already
-                                                // retried once with fresh rem + add + fresh peer_id and STILL 0 B/s!
-                                                // Mark dead so ExoPlayer stops spinning and switches to next source.
+                                            if (trackerHadNoExt || prevCount >= 1 || trackedIsSingleSource) {
+                                                // Mark dead so ExoPlayer stops spinning and switches to next source (or shows clear single-source reason).
                                                 val isAlreadyLocked = diag.contains("already", ignoreCase = true)
                                                 if (!isAlreadyLocked) {
                                                     deadSwarmHashes[trackedHashLower] = nowErr
@@ -10473,6 +10667,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                         override fun contentLength(): Long = rawBody.contentLength()
                         override fun source(): okio.BufferedSource = wrappedSource
                         override fun close() {
+                            bodyClosed = true
                             try {
                                 super.close()
                             } finally {
