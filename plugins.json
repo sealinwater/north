@@ -1,15 +1,15 @@
 [
     {
-        "url": "https://raw.githubusercontent.com/sealinwater/north/builds/North.cs3?v=57",
+        "url": "https://raw.githubusercontent.com/sealinwater/north/builds/North.cs3?v=58",
         "status": 1,
-        "version": 57,
+        "version": 58,
         "name": "North",
         "internalName": "North",
         "authors": [
             "sealinwater"
         ],
-        "description": "Nordic and Danish movies and series for CloudStream via NordicBytes. Requires a NordicBytes account and UNIT3D API key (apply at nordicbytes.org/application, then copy your token from Profile -> Settings -> API Key into North settings). Supports seekable MKV/MP4 streaming, Chromecast stereo audio, intro skipping, and Stealth Ghost Proxy.",
-        "fileSize": 329697,
+        "description": "Nordic and Danish movies and series for CloudStream via NordicBytes. Requires a NordicBytes account and UNIT3D API key (apply at nordicbytes.org/application, then copy your token from Profile -> Settings -> API Key into North settings). Supports seekable MKV/MP4 streaming, VLC and external players, audio sync offset, Chromecast stereo audio, intro skipping, and Stealth Ghost Proxy.",
+        "fileSize": 347048,
         "repositoryUrl": "https://github.com/sealinwater/north",
         "language": "da",
         "tvTypes": [
@@ -20,6 +20,6 @@
         ],
         "iconUrl": "https://raw.githubusercontent.com/sealinwater/north/builds/icon.png",
         "apiVersion": 1,
-        "fileHash": "sha256-fbeada106f44366e2e80028d97620ea687941bcf9a00cf6e61c68457c6ff23b4"
+        "fileHash": "sha256-67a2801d6f37ce60fe751c732bd6591434cc31b2ad8fd0612da83a52794fb0d1"
     }
 ]
