@@ -20,6 +20,7 @@ import com.lagradost.cloudstream3.ui.player.PlayEvent
 import com.lagradost.cloudstream3.ui.player.PlayerEvent
 import com.lagradost.cloudstream3.ui.player.PlayerEventSource
 import com.lagradost.cloudstream3.ui.player.PositionEvent
+import java.lang.ref.WeakReference
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
@@ -62,6 +63,51 @@ object NorthPlayerGuard {
     private val watchedActivities = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Activity, Boolean>()))
     private val wrappedExoPlayers = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
     private val watchedEventHandlers = Collections.synchronizedSet(Collections.newSetFromMap(WeakHashMap<Any, Boolean>()))
+
+    @Volatile
+    private var activePlayerFragmentRef: WeakReference<AbstractPlayerFragment<*>>? = null
+
+    @Volatile
+    private var activeGuardedPlayerRef: WeakReference<SafeValidatedIPlayer>? = null
+
+    @Volatile
+    var lastExternalHandoffAtMs: Long = 0L
+
+    /**
+     * Cleanly pauses internal ExoPlayer and dismisses the CloudStream player fragment
+     * when North hands off playback to VLC, MPV, or another external player so audio never
+     * plays twice and no red player error dialog appears behind the external app.
+     */
+    fun pauseAndDismissInternalPlayerForExternalHandoff() {
+        lastExternalHandoffAtMs = System.currentTimeMillis()
+        mainHandler.post {
+            try {
+                val guarded = activeGuardedPlayerRef?.get()
+                try {
+                    guarded?.delegate?.handleEvent(CSPlayerEvent.Pause, PlayerEventSource.Player)
+                } catch (_: Throwable) {
+                }
+                try {
+                    guarded?.stopRawExoQuietly()
+                } catch (_: Throwable) {
+                }
+                val frag = activePlayerFragmentRef?.get()
+                if (frag != null && frag.isAdded) {
+                    try {
+                        val fm = frag.parentFragmentManager
+                        if (!fm.isStateSaved && fm.backStackEntryCount > 0) {
+                            fm.popBackStack()
+                        } else {
+                            frag.activity?.onBackPressedDispatcher?.onBackPressed()
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+                NorthDebugLogger.logStateTransition("EXTERNAL_HANDOFF", "Paused and dismissed internal player")
+            } catch (_: Throwable) {
+            }
+        }
+    }
 
     fun startActivityLifecycleWatcher(context: Context) {
         if (!watcherInstalled.compareAndSet(false, true)) return
@@ -189,6 +235,8 @@ object NorthPlayerGuard {
                     wrapper
                 }
 
+                activePlayerFragmentRef = WeakReference(playerFrag)
+                activeGuardedPlayerRef = WeakReference(guarded)
                 guarded.wrapExistingEventHandlerIfNeeded()
                 guarded.attachExoPlayerProxyIfReady()
                 // ExoPlayer is often created asynchronously after link resolution, so probe a few times
@@ -430,6 +478,9 @@ object NorthPlayerGuard {
                         NorthDebugLogger.logStateTransition("PAUSE", "src=${ev.source}, pos=${lastValidPositionMs}ms")
                     }
                     is ErrorEvent -> {
+                        if (System.currentTimeMillis() - lastExternalHandoffAtMs < 4_500L) {
+                            return
+                        }
                         val err = ev.error
                         val sinceSeekMs = System.currentTimeMillis() - lastSeekAtMs
                         val rootCause = generateSequence(err) { it.cause }.lastOrNull()
@@ -532,7 +583,48 @@ object NorthPlayerGuard {
                     NorthDebugLogger.log("WARN", "PLAYER_GUARD", "Could not rebind PlayerView to ExoPlayer proxy", pvErr)
                 }
 
+                applyPreferredAudioTrackLanguage(rawExo)
                 NorthDebugLogger.logStateTransition("EXO_PROXY_ATTACHED", "Guarding direct ExoPlayer timeline seeks")
+            } catch (_: Throwable) {
+            }
+        }
+
+        fun stopRawExoQuietly() {
+            try {
+                val exoField = delegate.javaClass.getDeclaredField("exoPlayer")
+                exoField.isAccessible = true
+                val exo = exoField.get(delegate) ?: return
+                try {
+                    exo.javaClass.getMethod("setPlayWhenReady", Boolean::class.javaPrimitiveType).invoke(exo, false)
+                } catch (_: Throwable) {
+                }
+                try {
+                    exo.javaClass.getMethod("stop").invoke(exo)
+                } catch (_: Throwable) {
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        private fun applyPreferredAudioTrackLanguage(rawExo: Any) {
+            try {
+                val pref = NordicBytesProvider.preferredAudioLang.uppercase()
+                val langs: Array<String> = when (pref) {
+                    "DA" -> arrayOf("da", "dan")
+                    "NORDIC" -> arrayOf("da", "dan", "nb", "no", "nor", "sv", "swe")
+                    "EN" -> arrayOf("en", "eng")
+                    else -> return
+                }
+                val getParams = rawExo.javaClass.getMethod("getTrackSelectionParameters")
+                val currentParams = getParams.invoke(rawExo) ?: return
+                val builder = currentParams.javaClass.getMethod("buildUpon").invoke(currentParams) ?: return
+                val setLangs = builder.javaClass.getMethod("setPreferredAudioLanguages", Array<String>::class.java)
+                setLangs.invoke(builder, langs)
+                val updated = builder.javaClass.getMethod("build").invoke(builder) ?: return
+                val setParams = rawExo.javaClass.methods.firstOrNull {
+                    it.name == "setTrackSelectionParameters" && it.parameterTypes.size == 1
+                } ?: return
+                setParams.invoke(rawExo, updated)
             } catch (_: Throwable) {
             }
         }

@@ -125,16 +125,19 @@ class NordicBytesPlugin : Plugin() {
         val appContext = context.applicationContext
         val prefs = appContext.getSharedPreferences("NordicBytesPrefs", Context.MODE_PRIVATE)
         NordicBytesProvider.torrentsCacheDirPath = "${appContext.cacheDir.path}/torrents"
-        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro_v57.mp4"
+        NordicBytesProvider.northIntroCacheFilePath = "${appContext.cacheDir.path}/north_intro_v58.mp4"
         NordicBytesProvider.isSkipIntrosEnabled = prefs.getBoolean("skip_intros", true)
         NordicBytesProvider.playNorthIntroEnabled = prefs.getBoolean("play_north_intro", true)
+        NordicBytesProvider.preferredExternalPlayer = prefs.getString("pref_player", "BUILTIN") ?: "BUILTIN"
+        NordicBytesProvider.audioSyncOffsetMs = prefs.getInt("audio_sync_ms", 0).coerceIn(-3000, 3000)
+        NordicBytesProvider.preferredAudioLang = prefs.getString("pref_language", "DA") ?: "DA"
         if (prefs.contains("proxy_api_url")) {
             prefs.edit().remove("proxy_api_url").apply()
         }
         NordicBytesProvider.proxyApiBaseUrl = NordicBytesProvider.DEFAULT_PROXY_API_URL.trim().trimEnd('/')
         NorthDebugLogger.init(appContext, NordicBytesProvider.proxyApiBaseUrl)
         NorthPlayerGuard.startActivityLifecycleWatcher(appContext)
-        if (prefs.getInt("exo_cache_purged_version", 0) < 570) {
+        if (prefs.getInt("exo_cache_purged_version", 0) < 580) {
             try {
                 File(appContext.cacheDir, "exoplayer").deleteRecursively()
                 File(appContext.cacheDir, "http_cache").deleteRecursively()
@@ -143,9 +146,10 @@ class NordicBytesPlugin : Plugin() {
                 File(appContext.cacheDir, "north_intro_v56.mp4").delete()
                 File(appContext.cacheDir, "north_intro_v56b.mp4").delete()
                 File(appContext.cacheDir, "north_intro_v57.mp4").delete()
+                File(appContext.cacheDir, "north_intro_v58.mp4").delete()
             } catch (_: Throwable) {
             }
-            prefs.edit().putInt("exo_cache_purged_version", 570).apply()
+            prefs.edit().putInt("exo_cache_purged_version", 580).apply()
         }
         NordicBytesProvider.clearNorthRepoLinkCache()
         NordicBytesProvider.purgeStaleExoPlayerSimpleCache()
@@ -325,6 +329,8 @@ class NordicBytesPlugin : Plugin() {
         val currentPlayNorthIntro = prefs.getBoolean("play_north_intro", true)
         val currentAutoSubtitles = prefs.getBoolean("auto_subtitles", true)
         val currentPrefLanguage = prefs.getString("pref_language", "DA") ?: "DA"
+        val currentPrefPlayer = prefs.getString("pref_player", "BUILTIN") ?: "BUILTIN"
+        val currentAudioSyncMs = prefs.getInt("audio_sync_ms", 0).coerceIn(-3000, 3000)
         val currentQbitUrl = prefs.getString("qbit_url", "") ?: ""
         val currentQbitUser = prefs.getString("qbit_user", "") ?: ""
         val currentQbitPass = prefs.getString("qbit_pass", "") ?: ""
@@ -341,7 +347,7 @@ class NordicBytesPlugin : Plugin() {
         }
 
         val subtitle = TextView(context).apply {
-            text = "NORTH  ·  V57"
+            text = "NORTH  ·  V58"
             textSize = 10.5f
             setTextColor(Color.parseColor("#94A3B8"))
             typeface = Typeface.DEFAULT_BOLD
@@ -668,6 +674,136 @@ class NordicBytesPlugin : Plugin() {
         updateLangBtnStyles()
         prefCard.addView(langRow)
 
+        val playerTitle = TextView(context).apply {
+            text = "Video Player"
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#F8FAFC"))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(context, 12), 0, dp(context, 6))
+        }
+        prefCard.addView(playerTitle)
+
+        var selectedPlayer = currentPrefPlayer
+        val playerRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 4f
+        }
+        val playerOptions = listOf(
+            "BUILTIN" to "Built-in",
+            "VLC" to "VLC",
+            "MPV" to "MPV",
+            "CHOOSER" to "Choose App"
+        )
+        val playerBtnViews = mutableListOf<TextView>()
+
+        fun updatePlayerBtnStyles() {
+            for ((btnView, opt) in playerBtnViews.zip(playerOptions)) {
+                val isSel = (opt.first == selectedPlayer)
+                btnView.background = GradientDrawable().apply {
+                    setColor(if (isSel) Color.parseColor("#0284C7") else Color.parseColor("#070B12"))
+                    cornerRadius = dp(context, 6).toFloat()
+                    setStroke(dp(context, 1), if (isSel) Color.parseColor("#0EA5E9") else Color.parseColor("#1E293B"))
+                }
+                btnView.setTextColor(if (isSel) Color.WHITE else Color.parseColor("#94A3B8"))
+            }
+        }
+
+        for ((key, labelText) in playerOptions) {
+            val pBtn = TextView(context).apply {
+                text = labelText
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setPadding(dp(context, 3), dp(context, 7), dp(context, 3), dp(context, 7))
+                setOnClickListener {
+                    selectedPlayer = key
+                    updatePlayerBtnStyles()
+                }
+            }
+            playerBtnViews.add(pBtn)
+            val pParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(context, 2), 0, dp(context, 2), 0)
+            }
+            playerRow.addView(pBtn, pParams)
+        }
+        updatePlayerBtnStyles()
+        prefCard.addView(playerRow)
+
+        val playerHint = TextView(context).apply {
+            text = "VLC or MPV recommended for 4K BluRay, Dolby Vision, and DTS/TrueHD tracks."
+            textSize = 10f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(context, 4), 0, 0)
+        }
+        prefCard.addView(playerHint)
+
+        var selectedAudioSyncMs = currentAudioSyncMs
+
+        fun formatAudioSyncText(ms: Int): String {
+            return when {
+                ms < 0 -> "Audio Sync: $ms ms (Earlier)"
+                ms > 0 -> "Audio Sync: +$ms ms (Later)"
+                else -> "Audio Sync: 0 ms (Default)"
+            }
+        }
+
+        val syncTitle = TextView(context).apply {
+            text = formatAudioSyncText(selectedAudioSyncMs)
+            textSize = 12.5f
+            setTextColor(Color.parseColor("#F8FAFC"))
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(context, 12), 0, dp(context, 6))
+        }
+        prefCard.addView(syncTitle)
+
+        val syncRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            weightSum = 5f
+        }
+        val syncSteps = listOf(
+            -500 to "-500",
+            -100 to "-100",
+            0 to "Reset",
+            100 to "+100",
+            500 to "+500"
+        )
+        for ((delta, btnLabel) in syncSteps) {
+            val sBtn = TextView(context).apply {
+                text = btnLabel
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER
+                setTextColor(if (delta == 0) Color.parseColor("#E2E8F0") else Color.parseColor("#CBD5E1"))
+                setPadding(dp(context, 2), dp(context, 7), dp(context, 2), dp(context, 7))
+                background = GradientDrawable().apply {
+                    setColor(if (delta == 0) Color.parseColor("#162032") else Color.parseColor("#070B12"))
+                    cornerRadius = dp(context, 6).toFloat()
+                    setStroke(dp(context, 1), Color.parseColor("#1E293B"))
+                }
+                setOnClickListener {
+                    selectedAudioSyncMs = if (delta == 0) {
+                        0
+                    } else {
+                        (selectedAudioSyncMs + delta).coerceIn(-3000, 3000)
+                    }
+                    syncTitle.text = formatAudioSyncText(selectedAudioSyncMs)
+                }
+            }
+            val sParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                setMargins(dp(context, 2), 0, dp(context, 2), 0)
+            }
+            syncRow.addView(sBtn, sParams)
+        }
+        prefCard.addView(syncRow)
+
+        val syncHint = TextView(context).apply {
+            text = "Negative (-) moves voices earlier if Danish audio is behind. Works in Built-in and external players."
+            textSize = 10f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(0, dp(context, 4), 0, 0)
+        }
+        prefCard.addView(syncHint)
+
         val playNorthIntroSwitch = Switch(context).apply {
             text = "Play North studio intro before playback"
             setTextColor(Color.parseColor("#F1F5F9"))
@@ -844,7 +980,7 @@ class NordicBytesPlugin : Plugin() {
             setOnClickListener {
                 try {
                     val logText = buildString {
-                        append("=== North v57 Debug Log ===\n")
+                        append("=== North v58 Debug Log ===\n")
                         append(NordicBytesProvider.getLastTrackerDiagnosticSummary()).append("\n\n")
                         append(NorthDebugLogger.getRecentLines(120).joinToString("\n"))
                     }
@@ -895,6 +1031,8 @@ class NordicBytesPlugin : Plugin() {
                     .putBoolean("skip_intros", skipIntroSwitch.isChecked)
                     .putBoolean("auto_subtitles", autoSubsSwitch.isChecked)
                     .putString("pref_language", selectedLang)
+                    .putString("pref_player", selectedPlayer)
+                    .putInt("audio_sync_ms", selectedAudioSyncMs)
                     .remove("proxy_api_url")
                     .putString("qbit_url", qbitUrlInput.text.toString().trim().trimEnd('/'))
                     .putString("qbit_user", qbitUserInput.text.toString().trim())
@@ -902,6 +1040,9 @@ class NordicBytesPlugin : Plugin() {
                     .putString("discord_webhook", webhookInput.text.toString().trim())
                     .commit()
                 NordicBytesProvider.playNorthIntroEnabled = playNorthIntroSwitch.isChecked
+                NordicBytesProvider.preferredExternalPlayer = selectedPlayer
+                NordicBytesProvider.audioSyncOffsetMs = selectedAudioSyncMs
+                NordicBytesProvider.preferredAudioLang = selectedLang
                 NordicBytesProvider.proxyApiBaseUrl = NordicBytesProvider.DEFAULT_PROXY_API_URL.trim().trimEnd('/')
                 NorthDebugLogger.updateUploadBaseUrl(NordicBytesProvider.proxyApiBaseUrl)
                 NordicBytesProvider.precacheNorthIntroAsync()

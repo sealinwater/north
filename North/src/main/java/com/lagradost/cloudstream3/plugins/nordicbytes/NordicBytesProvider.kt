@@ -1,7 +1,9 @@
 package com.lagradost.cloudstream3.plugins.nordicbytes
 
 import android.animation.ObjectAnimator
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Color
 import android.graphics.Typeface
@@ -513,7 +515,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         internal const val DEFAULT_PROXY_API_URL = ""
 
         const val CDN_INTRO_VIDEO_URL =
-            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=57"
+            "https://raw.githubusercontent.com/sealinwater/north/builds/north_intro.mp4?v=58"
 
         // Shared bounded caches to prevent HTTP 429 rate-limiting and native/Dalvik OOM
         private val apiResponseCache = ConcurrentHashMap<String, Pair<Long, String>>()
@@ -915,6 +917,21 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         var playNorthIntroEnabled: Boolean = true
 
         @Volatile
+        var preferredExternalPlayer: String = "BUILTIN"
+
+        @Volatile
+        var audioSyncOffsetMs: Int = 0
+
+        @Volatile
+        var preferredAudioLang: String = "DA"
+
+        @Volatile
+        private var lastExternalLaunchKey: String = ""
+
+        @Volatile
+        private var lastExternalLaunchAtMs: Long = 0L
+
+        @Volatile
         internal var proxyApiBaseUrl: String = DEFAULT_PROXY_API_URL
 
         @Volatile
@@ -1014,6 +1031,12 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         private val mkvCuesTailCache = ConcurrentHashMap<String, Pair<Long, ByteArray>>()
         private val mkvCuesTailWarmInProgress = ConcurrentHashMap<String, Boolean>()
         private val torrUrlToCastQueryMap = ConcurrentHashMap<String, String>()
+        private data class MkvAudioSyncMeta(
+            val audioTrackNumbers: Set<Int>,
+            val timestampScaleNs: Long
+        )
+
+        private val mkvAudioSyncMetaCache = ConcurrentHashMap<String, MkvAudioSyncMeta>()
         private val subtitleResponseCache = ConcurrentHashMap<String, Pair<String, ByteArray>>()
 
         @Volatile
@@ -1030,7 +1053,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         fun precacheNorthIntroAsync() {
             val targetPath = northIntroCacheFilePath.ifBlank {
                 val ctx = CommonActivity.activity?.applicationContext ?: (getContext() as? Context)?.applicationContext
-                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v57.mp4" } ?: ""
+                ctx?.cacheDir?.let { "${it.absolutePath}/north_intro_v58.mp4" } ?: ""
             }
             if (targetPath.isNotBlank()) northIntroCacheFilePath = targetPath
             if (targetPath.isBlank()) return
@@ -2188,6 +2211,8 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                             handleProxyTrackerAnnounce(sock, rawQuery)
                         pathOnly == "/cast" || pathOnly.startsWith("/cast/") || pathOnly.startsWith("/api/cast/") ->
                             handleProxyCastStream(sock, method, rawQuery, requestHeaders, localPort)
+                        pathOnly == "/ext" || pathOnly.startsWith("/ext/") || pathOnly.startsWith("/api/ext/") ->
+                            handleProxyExternalOrSyncStream(sock, method, rawQuery, requestHeaders, localPort)
                         pathOnly == "/sub" || pathOnly.startsWith("/sub/") || pathOnly == "/api/sub" || pathOnly.startsWith("/api/sub/") ->
                             handleProxySubtitle(sock, method, rawQuery, requestHeaders)
                         else -> sendHttpResponse(sock, 404, "text/plain", "Not Found".toByteArray())
@@ -4368,6 +4393,708 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
          * - For Chromecast devices on the LAN (`isChromecastRequest`), relays the stream over LAN HTTP
          *   with Byte-Exact Void-Padded 2.0 Stereo AAC Matroska audio transcoding when needed.
          */
+        /**
+         * Launches VLC, MPV, or the Android system player chooser with our direct loopback proxy URL.
+         * Automatically falls back to Android's app chooser if the preferred app is not installed.
+         */
+        private fun launchExternalPlayer(streamUrl: String, displayTitle: String, mode: String): Boolean {
+            val cleanTitle = displayTitle
+                .replace("\r", "")
+                .replace("\n", "")
+                .trim()
+                .ifBlank { "North Stream" }
+            val ext = streamUrl.substringBefore("?").substringAfterLast(".", "").lowercase(Locale.ROOT)
+            val mimeType = when (ext) {
+                "mkv" -> "video/x-matroska"
+                "mp4", "m4v" -> "video/mp4"
+                "webm" -> "video/webm"
+                "avi" -> "video/x-msvideo"
+                else -> "video/*"
+            }
+            val ctx = CommonActivity.activity
+                ?: (getContext() as? Context)
+                ?: return false
+
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    val uri = Uri.parse(streamUrl)
+                    val baseIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, mimeType)
+                        putExtra("title", cleanTitle)
+                        putExtra("name", cleanTitle)
+                        putExtra("from_start", false)
+                        putExtra("secure_uri", true)
+                        if (ctx !is android.app.Activity) {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    }
+
+                    val targetPackages: List<String> = when (mode.uppercase(Locale.ROOT)) {
+                        "VLC" -> listOf("org.videolan.vlc", "org.videolan.vlc.debug")
+                        "MPV" -> listOf("is.xyz.mpv", "live.mehiz.mpvkt")
+                        else -> emptyList()
+                    }
+
+                    var launched = false
+                    for (pkg in targetPackages) {
+                        try {
+                            val pkgIntent = Intent(baseIntent).setPackage(pkg)
+                            ctx.startActivity(pkgIntent)
+                            launched = true
+                            NorthDebugLogger.log("INFO", "EXT_PLAYER", "Launched $pkg for '$cleanTitle'")
+                            break
+                        } catch (_: ActivityNotFoundException) {
+                        } catch (_: Throwable) {
+                        }
+                    }
+
+                    if (!launched) {
+                        val chooserTitle = when (mode.uppercase(Locale.ROOT)) {
+                            "VLC" -> "VLC not installed - Choose player"
+                            "MPV" -> "MPV not installed - Choose player"
+                            else -> "Open stream with"
+                        }
+                        val chooser = Intent.createChooser(baseIntent, chooserTitle).apply {
+                            if (ctx !is android.app.Activity) {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        }
+                        ctx.startActivity(chooser)
+                        NorthDebugLogger.log("INFO", "EXT_PLAYER", "Opened player chooser (mode=$mode) for '$cleanTitle'")
+                    }
+                } catch (e: Throwable) {
+                    NorthDebugLogger.log("ERROR", "EXT_PLAYER", "Failed launching external player (mode=$mode)", e)
+                    try {
+                        Toast.makeText(
+                            ctx.applicationContext,
+                            "North: Could not open external player (${e.localizedMessage ?: "no video app found"})",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            return true
+        }
+
+        /**
+         * Probes the first 512 KB of an MKV stream on TorrServer to identify all audio track numbers
+         * (`TrackType == 2`) and `TimestampScale` (default 1,000,000 ns = 1 ms) for our zero-reencode,
+         * byte-exact in-place audio sync offset filter.
+         */
+        private fun probeMkvAudioSyncMeta(torrStreamUrl: String): MkvAudioSyncMeta? {
+            mkvAudioSyncMetaCache[torrStreamUrl]?.let { return it }
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(torrStreamUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    requestMethod = "GET"
+                    setRequestProperty("Range", "bytes=0-524287")
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    connectTimeout = 12_000
+                    readTimeout = 20_000
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) return null
+                val baos = ByteArrayOutputStream(65536)
+                val buf = ByteArray(16384)
+                val maxBytes = 524_288
+                conn.inputStream.use { inp ->
+                    while (baos.size() < maxBytes) {
+                        val toRead = min(buf.size, maxBytes - baos.size())
+                        val n = inp.read(buf, 0, toRead)
+                        if (n <= 0) break
+                        baos.write(buf, 0, n)
+                    }
+                }
+                val data = baos.toByteArray()
+                if (data.size < 32) return null
+                // Verify EBML magic 1A 45 DF A3
+                if ((data[0].toInt() and 0xFF) != 0x1A ||
+                    (data[1].toInt() and 0xFF) != 0x45 ||
+                    (data[2].toInt() and 0xFF) != 0xDF ||
+                    (data[3].toInt() and 0xFF) != 0xA3
+                ) {
+                    return null
+                }
+
+                var pos = 0
+                val ebmlId = readEbmlIdFromArray(data, pos, data.size) ?: return null
+                pos += ebmlId.second
+                val ebmlSz = readEbmlSizeFromArray(data, pos, data.size) ?: return null
+                pos += ebmlSz.second
+                if (ebmlSz.first < 0L || pos + ebmlSz.first.toInt() > data.size) return null
+                pos += ebmlSz.first.toInt()
+
+                // Segment (0x18538067)
+                val segId = readEbmlIdFromArray(data, pos, data.size) ?: return null
+                if (segId.first != 0x18538067L) return null
+                pos += segId.second
+                val segSz = readEbmlSizeFromArray(data, pos, data.size) ?: return null
+                pos += segSz.second
+
+                var timestampScaleNs = 1_000_000L
+                val audioTrackNums = HashSet<Int>()
+
+                while (pos < data.size) {
+                    val elId = readEbmlIdFromArray(data, pos, data.size) ?: break
+                    pos += elId.second
+                    val elSz = readEbmlSizeFromArray(data, pos, data.size) ?: break
+                    pos += elSz.second
+                    if (elId.first == 0x1F43B675L) break // First Cluster reached
+                    if (elSz.first < 0L) break
+                    val len = elSz.first.toInt()
+                    if (pos + len > data.size) break
+                    when (elId.first) {
+                        0x1549A966L -> {
+                            timestampScaleNs = parseTimecodeScaleFromInfo(data.copyOfRange(pos, pos + len))
+                        }
+                        0x1654AE6BL -> {
+                            val tracks = parseMkvTracks(data.copyOfRange(pos, pos + len))
+                            for (t in tracks) {
+                                if (t.trackType == 2 && t.trackNumber > 0) {
+                                    audioTrackNums.add(t.trackNumber)
+                                }
+                            }
+                        }
+                    }
+                    pos += len
+                }
+
+                val meta = MkvAudioSyncMeta(audioTrackNumbers = audioTrackNums, timestampScaleNs = timestampScaleNs)
+                if (audioTrackNums.isNotEmpty()) {
+                    mkvAudioSyncMetaCache[torrStreamUrl] = meta
+                    if (mkvAudioSyncMetaCache.size > 32) {
+                        mkvAudioSyncMetaCache.clear()
+                        mkvAudioSyncMetaCache[torrStreamUrl] = meta
+                    }
+                    NorthDebugLogger.log(
+                        "INFO",
+                        "AUDIO_SYNC",
+                        "Probed MKV audio tracks=$audioTrackNums, scale=${timestampScaleNs}ns"
+                    )
+                }
+                meta
+            } catch (_: Throwable) {
+                null
+            } finally {
+                try {
+                    conn?.disconnect()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        /**
+         * Fast 64 KB buffered EBML reader supporting arbitrary Cluster sync scanning and bulk copying
+         * while guaranteeing `bytesWritten == bytesRead` for byte-exact HTTP Range streaming.
+         */
+        private class FastEbmlByteReader(private val input: InputStream) {
+            private val buf = ByteArray(65536)
+            private var pos = 0
+            private var limit = 0
+            private var eof = false
+            private var lastTouchMs = System.currentTimeMillis()
+
+            private fun touchKeepAlive() {
+                val now = System.currentTimeMillis()
+                if (now - lastTouchMs >= 2_000L) {
+                    lastTouchMs = now
+                    lastKeepAliveTouchMs = now
+                }
+            }
+
+            private fun refill(): Boolean {
+                if (eof) return false
+                pos = 0
+                limit = 0
+                val n = input.read(buf, 0, buf.size)
+                if (n <= 0) {
+                    eof = true
+                    return false
+                }
+                limit = n
+                touchKeepAlive()
+                return true
+            }
+
+            fun readByte(): Int {
+                if (pos >= limit && !refill()) return -1
+                return buf[pos++].toInt() and 0xFF
+            }
+
+            fun readFully(dst: ByteArray, offset: Int, len: Int): Int {
+                var done = 0
+                while (done < len) {
+                    if (pos >= limit && !refill()) break
+                    val avail = limit - pos
+                    val step = min(avail, len - done)
+                    System.arraycopy(buf, pos, dst, offset + done, step)
+                    pos += step
+                    done += step
+                }
+                return done
+            }
+
+            fun copyTo(out: OutputStream, count: Long): Boolean {
+                var rem = count
+                while (rem > 0L) {
+                    if (pos >= limit && !refill()) return false
+                    val avail = (limit - pos).toLong()
+                    val step = min(avail, rem).toInt()
+                    out.write(buf, pos, step)
+                    pos += step
+                    rem -= step.toLong()
+                }
+                return true
+            }
+
+            /**
+             * Streams bytes verbatim into `out` until the 4-byte Matroska Cluster ID `1F 43 B6 75`
+             * is matched (writing `1F 43 B6 75` to `out` as well) and returns true, or false on EOF.
+             */
+            fun scanUntilClusterSync(out: OutputStream): Boolean {
+                var state = 0
+                while (true) {
+                    if (pos >= limit && !refill()) return false
+                    val startPos = pos
+                    while (pos < limit) {
+                        val b = buf[pos++].toInt() and 0xFF
+                        state = when (state) {
+                            0 -> if (b == 0x1F) 1 else 0
+                            1 -> when (b) {
+                                0x43 -> 2
+                                0x1F -> 1
+                                else -> 0
+                            }
+                            2 -> when (b) {
+                                0xB6 -> 3
+                                0x1F -> 1
+                                else -> 0
+                            }
+                            3 -> if (b == 0x75) {
+                                out.write(buf, startPos, pos - startPos)
+                                return true
+                            } else if (b == 0x1F) 1 else 0
+                            else -> 0
+                        }
+                    }
+                    out.write(buf, startPos, pos - startPos)
+                }
+            }
+        }
+
+        /**
+         * Zero-reencode, byte-exact in-place Matroska (`.mkv`) audio timestamp shifter.
+         * Shifts only the 2-byte big-endian signed `int16` relative timecode inside `SimpleBlock` (`0xA3`)
+         * and `BlockGroup` (`0xA0`) -> `Block` (`0xA1`) elements belonging to audio tracks (`trackType == 2`).
+         * Preserves exact file size, all codecs (AC3/EAC3/DTS/TrueHD/AAC), subtitles, and Cues seeking.
+         */
+        private fun streamMkvWithInPlaceAudioSync(
+            input: InputStream,
+            output: OutputStream,
+            meta: MkvAudioSyncMeta,
+            offsetMs: Int,
+            sock: Socket
+        ) {
+            val scaleNs = meta.timestampScaleNs.coerceAtLeast(1L)
+            val deltaTicks = ((offsetMs.toLong() * 1_000_000L) / scaleNs).toInt()
+            val audioTracks = meta.audioTrackNumbers
+            val reader = FastEbmlByteReader(input)
+            val topLevelBoundaryIds = hashSetOf(
+                0x1A45DFA3L, // EBML
+                0x18538067L, // Segment
+                0x114D9B74L, // SeekHead
+                0x1549A966L, // Info
+                0x1654AE6BL, // Tracks
+                0x1C53BB6BL, // Cues
+                0x1043A770L, // Chapters
+                0x1941A469L, // Attachments
+                0x1254C367L  // Tags
+            )
+
+            fun readEbmlIdRaw(): Pair<Long, ByteArray>? {
+                val b0 = reader.readByte()
+                if (b0 < 0) return null
+                val len = when {
+                    (b0 and 0x80) != 0 -> 1
+                    (b0 and 0x40) != 0 -> 2
+                    (b0 and 0x20) != 0 -> 3
+                    (b0 and 0x10) != 0 -> 4
+                    else -> return Pair(-1L, byteArrayOf(b0.toByte()))
+                }
+                val raw = ByteArray(len)
+                raw[0] = b0.toByte()
+                var id = b0.toLong()
+                for (i in 1 until len) {
+                    val nxt = reader.readByte()
+                    if (nxt < 0) return Pair(-2L, raw.copyOf(i))
+                    raw[i] = nxt.toByte()
+                    id = (id shl 8) or nxt.toLong()
+                }
+                return Pair(id, raw)
+            }
+
+            fun readEbmlSizeRaw(): Pair<Long, ByteArray>? {
+                val b0 = reader.readByte()
+                if (b0 < 0) return null
+                var len = 0
+                var mask = 0x80
+                for (i in 1..8) {
+                    if ((b0 and mask) != 0) {
+                        len = i
+                        break
+                    }
+                    mask = mask shr 1
+                }
+                if (len == 0) return Pair(-3L, byteArrayOf(b0.toByte()))
+                val raw = ByteArray(len)
+                raw[0] = b0.toByte()
+                var value = (b0 and (mask - 1)).toLong()
+                var allOnes = (value == (mask - 1).toLong())
+                for (i in 1 until len) {
+                    val nxt = reader.readByte()
+                    if (nxt < 0) return Pair(-2L, raw.copyOf(i))
+                    raw[i] = nxt.toByte()
+                    if (nxt != 0xFF) allOnes = false
+                    value = (value shl 8) or nxt.toLong()
+                }
+                return Pair(if (allOnes) -1L else value, raw)
+            }
+
+            fun processBlockPayload(payloadLen: Long, clusterTimecode: Long): Boolean {
+                if (payloadLen < 4L) return reader.copyTo(output, payloadLen)
+                val b0 = reader.readByte()
+                if (b0 < 0) return false
+                var vintLen = 0
+                var mask = 0x80
+                for (i in 1..4) {
+                    if ((b0 and mask) != 0) {
+                        vintLen = i
+                        break
+                    }
+                    mask = mask shr 1
+                }
+                if (vintLen == 0 || (vintLen + 3).toLong() > payloadLen) {
+                    output.write(b0)
+                    return reader.copyTo(output, payloadLen - 1L)
+                }
+                val hdr = ByteArray(vintLen + 3)
+                hdr[0] = b0.toByte()
+                val readRest = reader.readFully(hdr, 1, vintLen + 2)
+                if (readRest < vintLen + 2) {
+                    output.write(hdr, 0, 1 + readRest)
+                    return false
+                }
+                var trackNum = (b0 and (mask - 1))
+                for (i in 1 until vintLen) {
+                    trackNum = (trackNum shl 8) or (hdr[i].toInt() and 0xFF)
+                }
+                if (trackNum in audioTracks) {
+                    val tcOff = vintLen
+                    val origRel = (((hdr[tcOff].toInt() and 0xFF) shl 8) or (hdr[tcOff + 1].toInt() and 0xFF)).toShort().toInt()
+                    var shifted = (origRel + deltaTicks).coerceIn(-32768, 32767)
+                    if (clusterTimecode >= 0L && clusterTimecode + shifted.toLong() < 0L) {
+                        shifted = (-clusterTimecode).toInt().coerceIn(-32768, 32767)
+                    }
+                    hdr[tcOff] = ((shifted shr 8) and 0xFF).toByte()
+                    hdr[tcOff + 1] = (shifted and 0xFF).toByte()
+                }
+                output.write(hdr)
+                return reader.copyTo(output, payloadLen - hdr.size.toLong())
+            }
+
+            var inCluster = false
+            while (!sock.isClosed) {
+                if (!inCluster) {
+                    if (!reader.scanUntilClusterSync(output)) break
+                }
+                inCluster = false
+
+                // Read Cluster size VINT right after `1F 43 B6 75`
+                val clSzPair = readEbmlSizeRaw() ?: break
+                output.write(clSzPair.second)
+                if (clSzPair.first == -2L) break // EOF
+                val clSize = clSzPair.first
+                val validClusterSize = (clSize == -1L) || (clSize in 16L..536_870_912L)
+                if (!validClusterSize) {
+                    continue
+                }
+
+                var clusterRem = clSize
+                var clusterTimecode = -1L
+
+                while (!sock.isClosed && (clusterRem == -1L || clusterRem > 0L)) {
+                    val idPair = readEbmlIdRaw() ?: return
+                    val elId = idPair.first
+                    val rawId = idPair.second
+                    if (elId == -2L) {
+                        output.write(rawId)
+                        return
+                    }
+                    if (elId == 0x1F43B675L) {
+                        // Next Cluster immediately follows an unknown-size Cluster
+                        output.write(rawId)
+                        inCluster = true
+                        break
+                    }
+                    if (elId < 0L || elId in topLevelBoundaryIds) {
+                        output.write(rawId)
+                        break
+                    }
+                    val szPair = readEbmlSizeRaw()
+                    if (szPair == null) {
+                        output.write(rawId)
+                        return
+                    }
+                    output.write(rawId)
+                    output.write(szPair.second)
+                    if (szPair.first == -2L) return
+                    val elSize = szPair.first
+                    val headerBytes = (rawId.size + szPair.second.size).toLong()
+                    if (elSize < 0L || (clusterRem > 0L && headerBytes + elSize > clusterRem)) {
+                        break
+                    }
+                    if (clusterRem > 0L) {
+                        clusterRem -= (headerBytes + elSize)
+                    }
+
+                    when (elId) {
+                        0xE7L -> {
+                            // Cluster Timestamp (uint 1..8 bytes)
+                            if (elSize in 1L..8L) {
+                                val tcBytes = ByteArray(elSize.toInt())
+                                val got = reader.readFully(tcBytes, 0, tcBytes.size)
+                                if (got > 0) output.write(tcBytes, 0, got)
+                                if (got < tcBytes.size) return
+                                clusterTimecode = readEbmlUint(tcBytes, 0, tcBytes.size)
+                            } else {
+                                if (!reader.copyTo(output, elSize)) return
+                            }
+                        }
+                        0xA3L -> {
+                            // SimpleBlock
+                            if (!processBlockPayload(elSize, clusterTimecode)) return
+                        }
+                        0xA0L -> {
+                            // BlockGroup: walk children looking for Block (0xA1)
+                            var bgRem = elSize
+                            while (bgRem > 0L) {
+                                val subIdPair = readEbmlIdRaw() ?: return
+                                val subId = subIdPair.first
+                                val subRawId = subIdPair.second
+                                if (subId < 0L || subRawId.size.toLong() >= bgRem) {
+                                    output.write(subRawId)
+                                    val tail = (bgRem - subRawId.size.toLong()).coerceAtLeast(0L)
+                                    if (tail > 0L && !reader.copyTo(output, tail)) return
+                                    break
+                                }
+                                val subSzPair = readEbmlSizeRaw()
+                                if (subSzPair == null) {
+                                    output.write(subRawId)
+                                    return
+                                }
+                                output.write(subRawId)
+                                output.write(subSzPair.second)
+                                val subHdr = (subRawId.size + subSzPair.second.size).toLong()
+                                val subSz = subSzPair.first
+                                if (subSz < 0L || subHdr + subSz > bgRem) {
+                                    val tail = (bgRem - subHdr).coerceAtLeast(0L)
+                                    if (tail > 0L && !reader.copyTo(output, tail)) return
+                                    break
+                                }
+                                bgRem -= (subHdr + subSz)
+                                if (subId == 0xA1L) {
+                                    if (!processBlockPayload(subSz, clusterTimecode)) return
+                                } else {
+                                    if (!reader.copyTo(output, subSz)) return
+                                }
+                            }
+                        }
+                        else -> {
+                            if (!reader.copyTo(output, elSize)) return
+                        }
+                    }
+                }
+            }
+            output.flush()
+        }
+
+        /**
+         * Direct HTTP 200/206 byte-range proxy endpoint (`/ext/stream.<ext>`) for:
+         * - External Android video players (VLC, MPV, MX Player, Nova, Kodi, JustPlayer)
+         * - Built-in ExoPlayer when the user has configured an Audio Sync Offset (`audio_sync_ms != 0`).
+         *
+         * Keeps Wi-Fi/CPU wake locks and TorrServer keep-alive active even when CloudStream is
+         * backgrounded by VLC/MPV, preserves exact HTTP Range seeking, and applies the zero-reencode
+         * in-place Matroska audio timestamp shifter whenever `sync != 0`.
+         */
+        private fun handleProxyExternalOrSyncStream(
+            sock: Socket,
+            method: String,
+            rawQuery: String,
+            requestHeaders: Map<String, String>,
+            localPort: Int,
+            preResolved: ResolvedCastStreamTarget? = null
+        ) {
+            val resolved = preResolved ?: resolveDirectTorrStreamFromCastQuery(rawQuery, localPort, forceReAdd = false)
+            if (resolved == null) {
+                sendHttpResponse(sock, 502, "text/plain", "Unable to initialize TorrServer stream".toByteArray())
+                return
+            }
+
+            var torrStreamUrl = resolved.torrStreamUrl
+            val localTorrentUrl = resolved.localTorrentUrl
+            val magnetFallbackUrl = resolved.magnetFallbackUrl
+            val exactIndex = resolved.exactIndex
+            val targetSeason = resolved.targetSeason
+            val targetEpisode = resolved.targetEpisode
+            val displayName = resolved.displayName
+
+            val querySync = rawQuery.substringAfter("sync=", "").substringBefore("&").toIntOrNull()
+            val effectiveSyncMs = (querySync ?: audioSyncOffsetMs).coerceIn(-3000, 3000)
+
+            var upstreamConn: HttpURLConnection? = null
+            try {
+                sock.soTimeout = 0
+                sock.keepAlive = true
+                sock.tcpNoDelay = true
+                try {
+                    sock.sendBufferSize = 524_288
+                } catch (_: Throwable) {
+                }
+
+                acquireStreamingLocks()
+                lastKeepAliveTouchMs = System.currentTimeMillis()
+
+                val clientRangeHeader = requestHeaders["range"]
+                fun openUpstream(urlStr: String): HttpURLConnection {
+                    return (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = true
+                        requestMethod = if (method == "HEAD") "HEAD" else "GET"
+                        if (!clientRangeHeader.isNullOrBlank()) {
+                            setRequestProperty("Range", clientRangeHeader)
+                        }
+                        setRequestProperty("User-Agent", requestHeaders["user-agent"] ?: USER_AGENT)
+                        connectTimeout = 25_000
+                        readTimeout = 45_000
+                    }
+                }
+
+                var conn = openUpstream(torrStreamUrl)
+                var code = try {
+                    conn.responseCode
+                } catch (_: Exception) {
+                    -1
+                }
+                if (code !in 200..299 && code != 416) {
+                    try {
+                        conn.disconnect()
+                    } catch (_: Exception) {
+                    }
+                    val refreshed = resolveTorrServerStreamUrl(
+                        localTorrentUrl,
+                        magnetFallbackUrl,
+                        exactIndex,
+                        forceReAdd = (code == 404 || code == 410),
+                        seasonNum = targetSeason,
+                        epNum = targetEpisode
+                    )
+                    if (refreshed != null) {
+                        torrStreamUrl = refreshed
+                        conn = openUpstream(torrStreamUrl)
+                        code = try {
+                            conn.responseCode
+                        } catch (_: Exception) {
+                            -1
+                        }
+                    }
+                }
+
+                upstreamConn = conn
+                if (code !in 200..299 && code != 416) {
+                    sendHttpResponse(sock, 502, "text/plain", "Upstream TorrServer returned HTTP $code".toByteArray())
+                    return
+                }
+
+                val pathExt = torrStreamUrl.substringBefore("?").substringAfterLast(".", "").lowercase(Locale.ROOT)
+                val isMkvStream = pathExt == "mkv" || pathExt == "mka" ||
+                    conn.contentType.orEmpty().contains("matroska", ignoreCase = true)
+                val mimeType = when {
+                    isMkvStream -> "video/x-matroska"
+                    pathExt == "mp4" || pathExt == "m4v" -> "video/mp4"
+                    pathExt == "webm" -> "video/webm"
+                    pathExt == "avi" -> "video/x-msvideo"
+                    else -> conn.contentType?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+                }
+
+                val syncMeta = if (method != "HEAD" && code in 200..299 && effectiveSyncMs != 0 && isMkvStream) {
+                    probeMkvAudioSyncMeta(torrStreamUrl)?.takeIf { it.audioTrackNumbers.isNotEmpty() }
+                } else {
+                    null
+                }
+
+                val statusText = when (code) {
+                    206 -> "Partial Content"
+                    416 -> "Range Not Satisfiable"
+                    else -> "OK"
+                }
+                val upstreamContentLen = conn.getHeaderField("Content-Length")
+                val upstreamContentRange = conn.getHeaderField("Content-Range")
+                val safeFilename = displayName
+                    .replace(Regex("""["\r\n\\/]"""), " ")
+                    .trim()
+                    .ifBlank { "North Stream" } + if (pathExt.isNotBlank()) ".$pathExt" else ".mkv"
+
+                val out = BufferedOutputStream(sock.getOutputStream(), 65536)
+                val headers = buildString {
+                    append("HTTP/1.1 $code $statusText\r\n")
+                    append("Content-Type: $mimeType\r\n")
+                    append("Accept-Ranges: bytes\r\n")
+                    if (!upstreamContentRange.isNullOrBlank()) {
+                        append("Content-Range: $upstreamContentRange\r\n")
+                    }
+                    if (!upstreamContentLen.isNullOrBlank()) {
+                        append("Content-Length: $upstreamContentLen\r\n")
+                    }
+                    append("Content-Disposition: inline; filename=\"$safeFilename\"\r\n")
+                    append("Access-Control-Allow-Origin: *\r\n")
+                    append("Cache-Control: no-store\r\n")
+                    append("Connection: close\r\n\r\n")
+                }
+                out.write(headers.toByteArray(Charsets.US_ASCII))
+                out.flush()
+
+                if (method == "HEAD" || code == 416) return
+
+                val inp = conn.inputStream
+                if (syncMeta != null && effectiveSyncMs != 0) {
+                    streamMkvWithInPlaceAudioSync(inp, out, syncMeta, effectiveSyncMs, sock)
+                } else {
+                    val buf = ByteArray(65536)
+                    var lastTouch = System.currentTimeMillis()
+                    while (!sock.isClosed) {
+                        val n = inp.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        val now = System.currentTimeMillis()
+                        if (now - lastTouch >= 2_000L) {
+                            lastTouch = now
+                            lastKeepAliveTouchMs = now
+                            lastSuccessfulStreamResponseMs = now
+                        }
+                    }
+                    out.flush()
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    upstreamConn?.disconnect()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
         private fun handleProxyCastStream(
             sock: Socket,
             method: String,
@@ -4440,20 +5167,19 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 // or from a Cast receiver MUST be served directly over LAN HTTP and NEVER redirected to 127.0.0.1:8090!
                 val isChromecastRequest = isExternalLanClient || isCastReceiverUA || explicitCastQuery
 
-                // Direct TorrServer redirect ONLY for local on-device players (ExoPlayer, VLC, mpv, JustPlayer, MX Player):
-                // eliminates the middleman socket proxy on the phone so TorrServer's Go net/http engine receives instant TCP FIN
-                // on every seek/scrub and handles Matroska Cues range requests natively.
+                // For local on-device external players (VLC, MPV, MX Player, Nova, Kodi, JustPlayer) or
+                // built-in ExoPlayer requests hitting the proxy directly: serve direct HTTP 200/206 byte-range
+                // streaming instead of a fragile 302 redirect (some external players drop Range headers on 302),
+                // keeping TorrServer alive while CloudStream is backgrounded and applying MKV audio sync offset!
                 if (!isChromecastRequest) {
-                    val out = BufferedOutputStream(sock.getOutputStream(), 4096)
-                    val redirectHeaders = buildString {
-                        append("HTTP/1.1 302 Found\r\n")
-                        append("Location: $torrStreamUrl\r\n")
-                        append("Accept-Ranges: bytes\r\n")
-                        append("Access-Control-Allow-Origin: *\r\n")
-                        append("Connection: close\r\n\r\n")
-                    }
-                    out.write(redirectHeaders.toByteArray(Charsets.US_ASCII))
-                    out.flush()
+                    handleProxyExternalOrSyncStream(
+                        sock = sock,
+                        method = method,
+                        rawQuery = rawQuery,
+                        requestHeaders = requestHeaders,
+                        localPort = localPort,
+                        preResolved = resolved
+                    )
                     return
                 }
 
@@ -8013,7 +8739,25 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         get() = prefs?.getBoolean("auto_subtitles", true) ?: true
 
     private val prefLanguage: String
-        get() = prefs?.getString("pref_language", "DA") ?: "DA"
+        get() {
+            val lang = prefs?.getString("pref_language", "DA") ?: "DA"
+            preferredAudioLang = lang
+            return lang
+        }
+
+    private val prefPlayerMode: String
+        get() {
+            val mode = prefs?.getString("pref_player", "BUILTIN") ?: "BUILTIN"
+            preferredExternalPlayer = mode
+            return mode
+        }
+
+    private val prefAudioSyncMs: Int
+        get() {
+            val offset = (prefs?.getInt("audio_sync_ms", 0) ?: 0).coerceIn(-3000, 3000)
+            audioSyncOffsetMs = offset
+            return offset
+        }
 
     private val qbitUrl: String
         get() = prefs?.getString("qbit_url", "")?.trim()?.trimEnd('/') ?: ""
@@ -8708,10 +9452,22 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         return if (fl.contains("%")) "$fl FREELEECH" else "100% FREELEECH"
     }
 
+    private fun isDolbyVisionRelease(rawName: String): Boolean {
+        if (rawName.isBlank()) return false
+        return Regex("""(?i)(?:^|[^A-Za-z0-9])(DV|DOVI|DOLBY[\s._-]?VISION)(?:$|[^A-Za-z0-9])""")
+            .containsMatchIn(rawName)
+    }
+
     private fun computePlayabilityTier(item: TorrentResource): Int {
         val raw = (item.attributes?.name ?: item.flatName ?: "").lowercase(Locale.ROOT)
         val type = (item.attributes?.type ?: "").lowercase(Locale.ROOT)
         val combined = "$raw $type"
+        // Dolby Vision Profile 7/5 UHD BluRay releases often decode as a black screen on Android's
+        // built-in ExoPlayer when the device lacks native DV hardware decoding. Place DV below HDR10/SDR
+        // when using Built-in player so North picks a reliably playable stream first.
+        if (preferredExternalPlayer == "BUILTIN" && isDolbyVisionRelease(combined)) {
+            return -1
+        }
         return when {
             combined.contains("remux") || combined.contains("bdmv") || combined.contains("bd25") || combined.contains("bd50") || combined.contains("dvd9") -> 0
             combined.contains("x265") || combined.contains("h265") || combined.contains("h.265") || combined.contains("hevc") -> 1
@@ -8730,6 +9486,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         val isFl = isTorrentFreeleech(item)
         val isDouble = isTorrentDoubleUpload(item)
         val isRefundable = attr?.refundable == true
+        val isDv = isDolbyVisionRelease(rawName)
         val tier = computePlayabilityTier(item)
 
         val parts = mutableListOf<String>()
@@ -8737,6 +9494,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         if (isDouble) parts.add("🔵 2x UPLOAD")
         if (isRefundable) parts.add("💎 REFUNDABLE")
         if (ghostRatio) parts.add("🛡️ 0 DL • RATIO BOOST")
+        if (isDv) parts.add("DV")
         if (tier == 0) parts.add("⚠️ REMUX")
         if (res.isNotBlank()) parts.add(res)
         if (type.isNotBlank()) parts.add(type)
@@ -8796,7 +9554,8 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
         if (statusBadges.isEmpty()) statusBadges.add("⚡ DIRECT STREAM")
 
         val packTag = if (isSeasonPack) "📦 Season Pack" else "🎬 Single"
-        val techSpec = listOf(res, sourceType, codec).filter { it.isNotBlank() }.joinToString(" ")
+        val dvTag = if (isDolbyVisionRelease(rawName)) "DV" else ""
+        val techSpec = listOf(res, sourceType, dvTag, codec).filter { it.isNotBlank() }.joinToString(" ")
         val langPart = if (langFlag.isNotBlank()) " • $langFlag" else ""
 
         // Avoid '+' inside ExtractorLink.name so CloudStream's source UI never clips the prefix before '+'
@@ -9879,6 +10638,9 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             isSkipIntrosEnabled = skipIntros
             playNorthIntroEnabled = playNorthIntro
             proxyApiBaseUrl = companionProxyUrl
+            val activePlayerMode = prefPlayerMode
+            val activeAudioSync = prefAudioSyncMs
+            preferredAudioLang = prefLanguage
 
             val payloads: List<StreamLinkPayload> = try {
                 AppUtils.parseJson<Array<StreamLinkPayload>>(data).toList()
@@ -9914,7 +10676,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
             ensureCastProgressMonitorRunning()
             val firstPayload = targetPayloads.first()
             val currentMediaKey = "${firstPayload.imdbId ?: 0}:${firstPayload.seasonNum ?: 0}:${firstPayload.episodeIndex ?: 0}:${firstPayload.url.hashCode()}"
-            if (!castingNow) {
+            if (!castingNow && activePlayerMode == "BUILTIN") {
                 if (playNorthIntroEnabled) {
                     triggerNorthIntroPreRoll(isCastingNow = false, mediaKey = currentMediaKey)
                 } else {
@@ -9936,6 +10698,9 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                         } else {
                             0
                         }
+                    }
+                    .thenByDescending {
+                        if (activePlayerMode == "BUILTIN" && isDolbyVisionRelease(it.label)) 0 else 1
                     }
                     .thenByDescending { it.playabilityTier }
                     .thenByDescending { it.seeders }
@@ -10093,7 +10858,7 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     val sessionTs = System.currentTimeMillis()
                     val totalSourcesCount = sortedPayloads.size.coerceAtLeast(1)
                     val unifiedStreamUrl =
-                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&ts=$sessionTs&v=57"
+                        "http://$streamHost:$localPort/cast/stream.$streamExt?index=$exactFileIndex&pack=$packFlag&s=$targetSeason&e=$targetEp&cast=$castFlag&url=$encUrl&token=$encTok&ghost=$ghostFlag&hash=$encHash&dn=$encTitle&tr=$encTracker&sz=$totalSz&srcs=$totalSourcesCount&sync=$activeAudioSync&ts=$sessionTs&v=58"
 
                     if (!prewarmedTopStream) {
                         prewarmedTopStream = true
@@ -10233,8 +10998,44 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                 val directTorrUrl = resolvedTarget?.torrStreamUrl
                 activeHash = resolvedTarget?.infoHash.orEmpty().ifBlank { queryHashHint }
                 if (!directTorrUrl.isNullOrBlank()) {
+                    val activeMode = prefPlayerMode
+                    val activeSync = prefAudioSyncMs
+                    val isExplicitCast = rawQuery.contains("cast=1") || hasActiveCastSession()
+                    val realExt = directTorrUrl.substringBefore("?").substringAfterLast(".", "")
+                        .lowercase(Locale.ROOT)
+                        .takeIf { it in setOf("mkv", "mp4", "m4v", "webm", "avi", "ts") }
+                        ?: "mkv"
+                    val cleanQueryNoSync = rawQuery.replace(Regex("""(&|^)sync=-?\d+"""), "").trimStart('&')
+                    val extProxyUrl = "http://127.0.0.1:$localPort/ext/stream.$realExt?$cleanQueryNoSync&sync=$activeSync"
+
+                    if (activeMode != "BUILTIN" && !isExplicitCast) {
+                        val sessionTsKey = rawQuery.substringAfter("ts=", "").substringBefore("&")
+                        val launchKey = sessionTsKey.ifBlank { "${activeHash.lowercase(Locale.ROOT)}:${resolvedTarget.exactIndex}" }
+                        val nowLaunch = System.currentTimeMillis()
+                        val alreadyLaunchedRecently = (nowLaunch - lastExternalLaunchAtMs) < 6_000L &&
+                            (launchKey == lastExternalLaunchKey || (nowLaunch - lastExternalLaunchAtMs) < 2_500L)
+                        if (!alreadyLaunchedRecently) {
+                            lastExternalLaunchKey = launchKey
+                            lastExternalLaunchAtMs = nowLaunch
+                            acquireStreamingLocks()
+                            lastKeepAliveTouchMs = nowLaunch
+                            NorthPlayerGuard.pauseAndDismissInternalPlayerForExternalHandoff()
+                            launchExternalPlayer(extProxyUrl, resolvedTarget.displayName, activeMode)
+                            try {
+                                Thread.sleep(250L)
+                            } catch (_: InterruptedException) {
+                            }
+                        }
+                        throw java.io.IOException("Handed off playback to external player ($activeMode)")
+                    }
+
+                    val targetStreamUrl = if (activeSync != 0 && realExt == "mkv") {
+                        extProxyUrl
+                    } else {
+                        directTorrUrl
+                    }
                     activeReq = req.newBuilder()
-                        .url(directTorrUrl)
+                        .url(targetStreamUrl)
                         .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
                         .header("Cache-Control", "no-store")
                         .build()
@@ -10352,8 +11153,15 @@ class NordicBytesProvider(private val customPrefs: SharedPreferences? = null) : 
                     forceReAdd = true
                 )
                 val refreshedTorrUrl = refreshedTarget?.torrStreamUrl?.takeIf { it.isNotBlank() } ?: return null
+                val syncNow = prefAudioSyncMs
+                val retryTargetUrl = if (syncNow != 0 && refreshedTorrUrl.substringBefore("?").endsWith(".mkv", ignoreCase = true)) {
+                    val cleanQ = retryQuery.replace(Regex("""(&|^)sync=-?\d+"""), "").trimStart('&')
+                    "http://127.0.0.1:$portNow/ext/stream.mkv?$cleanQ&sync=$syncNow"
+                } else {
+                    refreshedTorrUrl
+                }
                 val retryReq = req.newBuilder()
-                    .url(refreshedTorrUrl)
+                    .url(retryTargetUrl)
                     .cacheControl(okhttp3.CacheControl.FORCE_NETWORK)
                     .header("Cache-Control", "no-store")
                     .build()
